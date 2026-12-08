@@ -32,7 +32,7 @@ Preview alias corrections under **Exceptions**. Save an untouched baseline repor
 
 ## 3. Compare the two closes line by line
 
-**Purchasing owner.** Match the buyer’s reference to Omni by supplier, PO and line. Include lines appearing on only one side. A matching grand total can hide two errors that cancel each other out.
+**Purchasing owner.** Match the buyer’s reference to Omni by supplier, PO and line. Include lines appearing on only one side. A matching grand total can hide two errors that cancel each other out. Export Omni evidence JSON and run the [local line comparator](examples/pilot/README.md#compare-locally) against the buyer-approved CSV. Use the same base units and buyer-approved tolerance. The comparator flags candidates for review but never grants sign-off.
 
 | Record for each difference | What to enter |
 |---|---|
@@ -51,15 +51,17 @@ Rerun the comparison on the original period after each material fix. Ask the buy
 
 ## 5. Reproduce a second close and qualify the local release
 
+**Dry run first.** [December and October synthetic close drills](examples/pilot/README.md) let two operators practice independently without real data. Synthetic results do not satisfy the real-close gate.
+
 **Second close before release.** Use the first close to fix bugs and mappings. Freeze the candidate commit, mapping rules and acceptance criteria, then run an independently reconciled period or supplier not used for those fixes. A second operator should follow the README and this guide without coaching, starting from a fresh database. Record the source versions, scope, results and discrepancies. Have the buyer apply the same sign-off rules. If the team tunes the rules against the second close, use a fresh held-out close for the release decision. A green synthetic suite alone does not pass this gate.
 
 **Codex and a tester with clean machines.** Establish a green automated baseline first. The recorded local suite passed on Windows and in a Linux container. GitHub reported a startup failure for the push run on commit `c54af91`; inspect its annotations, address the reported cause and rerun the workflow. A macOS runner in the workflow definition alone does not establish a successful macOS test. [GitHub Actions run](https://github.com/NDelaune/omni/actions/runs/47969891134)
 
-Run `python -m unittest discover -s tests -v` with the dependencies installed. On clean Windows, macOS and Linux installations, launch Omni, import the sample, complete the review by keyboard, export the report, restart and reopen the same data. Try a pilot-sized workbook, an interrupted import and a file above the documented limit. **Done when** the release record identifies the tested commit, OS, installation method, results and observed import times; failures leave the last successful version available.
+Run `python -m unittest discover -s tests -v` with the dependencies installed. On clean Windows, macOS and Linux installations, launch Omni, import the sample, complete the review by keyboard, export the report, restart and reopen the same data. Try a pilot-sized workbook, an interrupted import and a file above the documented limit. See [local backup and restoration](docs/LOCAL-RECOVERY.md) for the documented recovery drill. **Done when** the release record identifies the tested commit, OS, installation method, results and observed import times; failures leave the last successful version available.
 
 ## 6. Qualify the document types the release will advertise
 
-**Codex and receiving staff.** Start with a representative multi-page Word PO and its Excel receipt. Test repeated headers, merged cells, revised lines and page breaks. Compare extracted SKUs and quantities against a hand-checked answer sheet and open the cited row. Text PDFs currently provide searchable page evidence. Qualify PDF line-item extraction separately, then OCR for scans if needed. Test a missing page and an ambiguous quantity before allowing extracted figures into an approved report.
+**Codex and receiving staff.** Start with a representative multi-page Word PO and its Excel receipt. The [synthetic format checks](docs/FORMAT-QUALIFICATION.md) record tested cases and known manual-review limits. Test repeated headers, merged cells, revised lines and page breaks. Compare extracted SKUs and quantities against a hand-checked answer sheet and open the cited row. Text PDFs currently provide searchable page evidence. Qualify PDF line-item extraction separately, then OCR for scans if needed. Test a missing page and an ambiguous quantity before allowing extracted figures into an approved report.
 
 **Done when** every advertised format has a documented capability table, representative fixture and passing evidence check. If a format supports only manual review for this release, label it that way in the import screen and README.
 

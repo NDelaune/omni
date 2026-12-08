@@ -1,0 +1,5 @@
+supplier,po,line,sku,event,quantity,unit,kind,warehouse
+Harbor Paper,PO-822,10,00019,OCT-R01,21,each,receipt,East
+Harbor Paper,PO-822,10,00019,OCT-R02,2,each,supplier return,East
+Harbor Paper,PO-822,20,00031,OCT-R03,8,each,receipt,East
+Harbor Paper,PO-822,30,00094,OCT-R04,7,each,receipt,East

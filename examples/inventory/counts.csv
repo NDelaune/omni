@@ -1,0 +1,4 @@
+sku,item_name,on_hand,reorder_at
+00007,Sample notebook,12,5
+00018,Sample pen,2,4
+00022,Sample label,0,3

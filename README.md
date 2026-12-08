@@ -19,6 +19,10 @@ Omni is a working pilot. The local edition runs in your browser on one computer.
 
 The question box recognizes a small set of purchasing questions. For a custom inspection log or another table outside the purchasing model, import it as **reference** and use search or **Group and summarize**. You can select two grouping fields, filter rows, count records, sum a numeric column and inspect the source locations behind each group. These features run without an external AI service.
 
+## Track counts per store
+
+Open **Store inventory**, add a store, and choose a count file. Preview the item codes and quantities, then save. Omni keeps store counts and their history in SQL behind the scenes. [Three-step store walkthrough and sample](docs/STORE-INVENTORY.md).
+
 ## What goes into the catalog
 
 - **AWS Quick:** Download an authorized CSV or Excel export, or a supported Word/text-PDF document. Choose **AWS Quick export** as its source type. A PDF provides searchable pages for reference rather than imported line items. Omni does not connect to the AWS account or schedule Quick refreshes. [AWS Quick visual exports](https://docs.aws.amazon.com/quicksuite/latest/userguide/exporting-data.html)

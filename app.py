@@ -16,6 +16,7 @@ from urllib.parse import quote, urlsplit
 
 from waitress import create_server
 
+import inventory
 import store
 from analysis_tools import export_book, pivot
 from engine import FIELDS, REQUIRED, validate_scope
@@ -297,6 +298,21 @@ class Application:
                 store.set_catalog_entry(db, who, store.head(db, who, name)["id"], metadata)
             return {"version": version}
         db.execute("BEGIN IMMEDIATE" if method == "POST" else "BEGIN")
+        if method == "GET" and path == "/api/inventory-stores":
+            return {"stores": inventory.stores(db, who)}
+        if method == "POST" and path == "/api/inventory-store":
+            return inventory.create_store(db, who, b["name"])
+        if method == "POST" and path == "/api/inventory-source":
+            return inventory.describe(db, who, b["source"])
+        if method == "POST" and path == "/api/inventory-preview":
+            return inventory.preview(db, who, b)
+        if method == "POST" and path == "/api/inventory-save":
+            result = inventory.save(db, who, b, store.now())
+            if not result["duplicate"]:
+                store.audit(db, who, "save-inventory-count", b["source"])
+            return result
+        if method == "POST" and path == "/api/inventory-list":
+            return inventory.get_inventory(db, who, b)
         if method == "POST" and path == "/api/catalog-entry":
             return store.set_catalog_entry(db, who, b["id"], b["catalog"])
         if method == "GET" and (m := re.fullmatch(r"/api/catalog-history/([0-9]{1,19})", path)):

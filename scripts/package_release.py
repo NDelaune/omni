@@ -32,9 +32,11 @@ docs/LOCAL-RECOVERY.md
 docs/RELEASE-CANDIDATE.md
 docs/SHARED-STAGING.md
 docs/STRUCTURED-IMPORT.md
+docs/STORE-INVENTORY.md
 engine.py
 examples/ANSWER-KEY.md
 examples/pilot/README.md
+examples/inventory/counts.csv
 examples/pilot/december-reference.csv
 examples/pilot/october-orders.csv
 examples/pilot/october-receipts-east.csv
@@ -44,6 +46,7 @@ examples/sales-export.csv
 examples/supplier-orders.csv
 examples/warehouse-receiving.xlsx
 extract.py
+inventory.py
 pilot_compare.py
 requirements.txt
 scripts/package_release.py
@@ -58,7 +61,7 @@ store.py
 TEST_NAME = re.compile(r"tests/test_[A-Za-z0-9_]+\.py")
 REQUIRED = frozenset({
     "app.py", "engine.py", "store.py", "analysis_tools.py", "extract.py",
-    "sql_snapshot.py", "Start Omni.cmd", "requirements.txt", "static/app.js",
+    "sql_snapshot.py", "inventory.py", "Start Omni.cmd", "requirements.txt", "static/app.js",
     "static/index.html", "static/style.css", "tests/test_workspace.py",
     "examples/ANSWER-KEY.md", "examples/warehouse-receiving.xlsx",
     "examples/sales-export.csv", "examples/supplier-orders.csv",

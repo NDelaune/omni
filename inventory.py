@@ -1,0 +1,299 @@
+"""Store inventory count snapshots in Omni's SQLite workspace."""
+import hashlib
+import json
+import re
+from datetime import date, timedelta
+
+MAX_BATCH_ROWS = 5000
+LIMIT = 100
+ALIASES = {
+    "sku": {"sku", "itemid", "itemcode", "productcode", "barcode", "upc"},
+    "name": {"name", "item", "itemname", "product", "productname", "description"},
+    "quantity": {"quantity", "qty", "onhand", "stock", "count", "unitsonhand"},
+    "reorder_at": {"reorderat", "reorderpoint", "reorderlevel", "minimumstock"},
+}
+
+
+def initialize(db):
+    db.executescript("""
+      CREATE TABLE IF NOT EXISTS inventory_stores(
+        id INTEGER PRIMARY KEY, tenant TEXT NOT NULL, owner TEXT NOT NULL,
+        name TEXT NOT NULL, name_key TEXT NOT NULL, UNIQUE(tenant,owner,name_key)
+      );
+      CREATE TABLE IF NOT EXISTS inventory_batches(
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        store_id INTEGER NOT NULL REFERENCES inventory_stores(id) ON DELETE CASCADE,
+        source_id INTEGER NOT NULL, source_version TEXT NOT NULL,
+        counted_on TEXT NOT NULL, recorded_at TEXT NOT NULL, import_key TEXT NOT NULL,
+        UNIQUE(store_id,import_key),
+        FOREIGN KEY(source_id,source_version) REFERENCES revisions(source,version) ON DELETE CASCADE
+      );
+      CREATE INDEX IF NOT EXISTS inventory_batch_order
+        ON inventory_batches(store_id,counted_on DESC,id DESC);
+      CREATE INDEX IF NOT EXISTS inventory_batch_source
+        ON inventory_batches(source_id,source_version);
+      CREATE TABLE IF NOT EXISTS inventory_count_rows(
+        batch_id INTEGER NOT NULL REFERENCES inventory_batches(id) ON DELETE CASCADE,
+        sku TEXT NOT NULL, item_name TEXT NOT NULL, on_hand INTEGER NOT NULL CHECK(on_hand>=0),
+        reorder_at INTEGER CHECK(reorder_at IS NULL OR reorder_at>=0), location TEXT NOT NULL,
+        PRIMARY KEY(batch_id,sku)
+      );
+    """)
+
+
+def as_id(value):
+    if type(value) is not int or not 1 <= value < 2**63:
+        raise ValueError("Select a store or imported file.")
+    return value
+
+
+def clean_text(value, *, label, limit, required=False):
+    if not isinstance(value, str):
+        raise ValueError(f"Enter {label}.")
+    value = value.strip()
+    if len(value) > limit or (value and not value.isprintable()) or (required and not value):
+        raise ValueError(f"Enter {label} using up to {limit} printable characters.")
+    return value
+
+
+def stores(db, who):
+    return [dict(r) for r in db.execute(
+        "SELECT id,name FROM inventory_stores WHERE tenant=? AND owner=? ORDER BY name_key", who
+    )]
+
+
+def create_store(db, who, name):
+    name = clean_text(name, label="a store name", limit=80, required=True)
+    old = db.execute(
+        "SELECT id,name FROM inventory_stores WHERE tenant=? AND owner=? AND name_key=?",
+        (*who, name.casefold()),
+    ).fetchone()
+    if old:
+        return dict(old)
+    if db.execute("SELECT count(*) FROM inventory_stores WHERE tenant=? AND owner=?", who).fetchone()[0] >= 200:
+        raise ValueError("This workspace has reached its 200-store limit.")
+    sid = db.execute(
+        "INSERT INTO inventory_stores(tenant,owner,name,name_key) VALUES(?,?,?,?)",
+        (*who, name, name.casefold()),
+    ).lastrowid
+    return {"id": sid, "name": name}
+
+
+def owned_store(db, who, sid):
+    row = db.execute(
+        "SELECT id,name FROM inventory_stores WHERE id=? AND tenant=? AND owner=?",
+        (as_id(sid), *who),
+    ).fetchone()
+    if row is None:
+        raise PermissionError()
+    return dict(row)
+
+
+def owned_table(db, who, sid):
+    source = db.execute(
+        """SELECT s.id,s.name,s.head,s.warning,r.config,r.tables
+           FROM sources s JOIN revisions r ON r.source=s.id AND r.version=s.head
+           WHERE s.id=? AND s.tenant=? AND s.owner=?""",
+        (as_id(sid), *who),
+    ).fetchone()
+    if not source:
+        raise PermissionError()
+    if source["warning"]:
+        raise ValueError("This file has a failed refresh. Reimport it before saving counts.")
+    cfg = json.loads(source["config"])
+    table = next((t for t in json.loads(source["tables"]) if t["name"] == cfg["table"]), None)
+    if table is None or table["hidden"] or table["name"] in {"Pages", "Paragraphs"}:
+        raise ValueError("Choose a file with a visible item table.")
+    first = table["rows"][cfg["header"]]
+    if first["excluded"]:
+        raise ValueError("Select a visible header row in the imported file.")
+    return source, cfg, table, first["values"]
+
+
+def infer(headers):
+    normalized = [re.sub(r"[^a-z0-9]", "", s.casefold()) for s in headers]
+    result = {}
+    for field, alternatives in ALIASES.items():
+        candidates = [i for i, h in enumerate(normalized) if h in alternatives]
+        result[field] = candidates[0] if len(candidates) == 1 else None
+    return result
+
+
+def describe(db, who, sid):
+    source, _, _, headers = owned_table(db, who, sid)
+    return {"name": source["name"], "version": source["head"],
+            "columns": headers, "suggested": infer(headers)}
+
+
+def count_date(value):
+    if not isinstance(value, str) or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", value):
+        raise ValueError("Choose the date the items were counted.")
+    day = date.fromisoformat(value)
+    if day > date.today() + timedelta(days=1):
+        raise ValueError("Enter the date you counted stock, not a future count.")
+    return value
+
+
+def whole_count(value, optional=False):
+    if value == "" and optional:
+        return None
+    if not re.fullmatch(r"[0-9]{1,10}(?:\.0{1,4})?", value):
+        raise ValueError("Counts and low-stock thresholds must be whole numbers of zero or more.")
+    n = int(value.split(".", 1)[0])
+    if n > 1_000_000_000:
+        raise ValueError("A count or threshold exceeds the supported limit.")
+    return n
+
+
+def status(quantity, reorder_at):
+    if quantity == 0:
+        return "out"
+    if reorder_at is not None and quantity <= reorder_at:
+        return "low"
+    return "counted"
+
+
+def collect(db, who, body):
+    site = owned_store(db, who, body["store"])
+    counted = count_date(body["counted_on"])
+    source, cfg, table, headers = owned_table(db, who, body["source"])
+    if body["version"] != source["head"]:
+        raise ValueError("The imported file changed. Select it again before saving.")
+    columns = body["columns"]
+    if not isinstance(columns, dict) or set(columns) != set(ALIASES):
+        raise ValueError("Choose the item code and quantity columns.")
+    selections = [i for i in columns.values() if i is not None]
+    if (columns["sku"] is None or columns["quantity"] is None or
+            any(type(i) is not int or not 0 <= i < len(headers) for i in selections) or
+            len(set(selections)) != len(selections)):
+        raise ValueError("Map item code and quantity to different available columns.")
+    seen, items = set(), []
+    for row in table["rows"][cfg["header"] + 1:cfg["end"]]:
+        if row["excluded"] in ("Hidden row", "Subtotal or total label"):
+            continue
+        def val(field):
+            index = columns[field]
+            return row["values"][index].strip() if index is not None and index < len(row["values"]) else ""
+        try:
+            if row["excluded"]:
+                raise ValueError("A selected row has an unavailable or invalid value.")
+            sku = clean_text(val("sku"), label="an item code", limit=120, required=True)
+            if sku in seen:
+                raise ValueError("An item code appears twice in this store count.")
+            label = clean_text(val("name"), label="an item name", limit=180)
+            quantity = whole_count(val("quantity"))
+            reorder_at = whole_count(val("reorder_at"), optional=True)
+        except ValueError as exc:
+            raise ValueError(f"{row['location']}: {exc}") from exc
+        seen.add(sku)
+        items.append({"sku": sku, "item_name": label, "on_hand": quantity,
+                      "reorder_at": reorder_at, "location": row["location"],
+                      "status": status(quantity, reorder_at)})
+        if len(items) > MAX_BATCH_ROWS:
+            raise ValueError("Use no more than 5,000 items per count file.")
+    if not items:
+        raise ValueError("No count rows found in the imported file.")
+    return site, source, counted, columns, items
+
+
+def last_batch(db, store_id):
+    return db.execute(
+        "SELECT COALESCE(max(id),0) FROM inventory_batches WHERE store_id=?", (store_id,)
+    ).fetchone()[0]
+
+
+def recent_for_skus(db, store_id):
+    return {r["sku"]: r["counted_on"] for r in db.execute(
+        """SELECT l.sku, max(b.counted_on) AS counted_on
+           FROM inventory_count_rows l JOIN inventory_batches b ON b.id=l.batch_id
+           WHERE b.store_id=? GROUP BY l.sku""",
+        (store_id,),
+    )}
+
+
+def preview(db, who, body):
+    site, source, counted, _, items = collect(db, who, body)
+    recent = recent_for_skus(db, site["id"])
+    return {"store": site, "file": source["name"], "counted_on": counted,
+            "previous": last_batch(db, site["id"]),
+            "item_count": len(items), "out": sum(r["status"] == "out" for r in items),
+            "low": sum(r["status"] == "low" for r in items),
+            "historical": sum(recent.get(r["sku"], "") > counted for r in items),
+            "sample": items[:20]}
+
+
+def save(db, who, body, now):
+    site, source, counted, columns, items = collect(db, who, body)
+    identity = json.dumps([source["id"], source["head"], counted, columns], sort_keys=True)
+    import_key = hashlib.sha256(identity.encode()).hexdigest()
+    previous_row = db.execute(
+        "SELECT id FROM inventory_batches WHERE store_id=? AND import_key=?",
+        (site["id"], import_key),
+    ).fetchone()
+    if previous_row:
+        return {"batch": previous_row["id"], "item_count": len(items), "duplicate": True}
+    if type(body.get("previous")) is not int or body["previous"] != last_batch(db, site["id"]):
+        raise ValueError("This store changed since preview. Preview the count again.")
+    batches = db.execute(
+        """SELECT COUNT(*) FROM inventory_batches b JOIN inventory_stores s ON b.store_id=s.id
+           WHERE s.tenant=? AND s.owner=?""", who
+    ).fetchone()[0]
+    total = db.execute(
+        """SELECT COUNT(*) FROM inventory_count_rows l JOIN inventory_batches b ON l.batch_id=b.id
+           JOIN inventory_stores s ON b.store_id=s.id WHERE s.tenant=? AND s.owner=?""", who
+    ).fetchone()[0]
+    if batches >= 2000 or total + len(items) > 200_000:
+        raise ValueError("The workspace has reached its inventory history limit.")
+    batch = db.execute(
+        """INSERT INTO inventory_batches(store_id,source_id,source_version,counted_on,recorded_at,import_key)
+           VALUES(?,?,?,?,?,?)""",
+        (site["id"], source["id"], source["head"], counted, now, import_key),
+    ).lastrowid
+    db.executemany(
+        """INSERT INTO inventory_count_rows(batch_id,sku,item_name,on_hand,reorder_at,location)
+           VALUES(?,?,?,?,?,?)""",
+        [(batch, r["sku"], r["item_name"], r["on_hand"], r["reorder_at"], r["location"]) for r in items],
+    )
+    return {"batch": batch, "item_count": len(items), "duplicate": False}
+
+
+LATEST = """WITH ranked AS (
+    SELECT l.sku,l.item_name,l.on_hand,l.reorder_at,l.location,b.counted_on,b.recorded_at,
+           b.source_id,b.source_version,s.name AS source,
+           ROW_NUMBER() OVER(PARTITION BY l.sku ORDER BY b.counted_on DESC,b.id DESC) AS rank
+    FROM inventory_batches b JOIN inventory_count_rows l ON l.batch_id=b.id
+    JOIN sources s ON s.id=b.source_id WHERE b.store_id=?
+  ), current AS (SELECT * FROM ranked WHERE rank=1)"""
+
+
+def get_inventory(db, who, body):
+    site = owned_store(db, who, body["store"])
+    query = clean_text(body.get("query", ""), label="a search", limit=120).lower()
+    offset = body.get("offset", 0)
+    if type(offset) is not int or not 0 <= offset <= 200_000:
+        raise ValueError("Choose a valid inventory page.")
+    attention = body.get("attention", False)
+    if type(attention) is not bool:
+        raise ValueError("Choose whether to show low-stock items only.")
+    summary = dict(db.execute(LATEST + """
+      SELECT count(*) AS items, coalesce(sum(on_hand=0),0) AS out,
+        coalesce(sum(on_hand>0 AND reorder_at IS NOT NULL AND on_hand<=reorder_at),0) AS low,
+        max(counted_on) AS latest_count_date FROM current
+      """, (site["id"],)).fetchone())
+    records = [dict(r) for r in db.execute(LATEST + """
+      SELECT sku,item_name,on_hand,reorder_at,location,counted_on,recorded_at,source_id,source_version,source
+      FROM current WHERE (?='' OR instr(lower(sku),?)>0 OR instr(lower(item_name),?)>0)
+      AND (?=0 OR on_hand=0 OR (reorder_at IS NOT NULL AND on_hand<=reorder_at))
+      ORDER BY sku LIMIT ? OFFSET ?
+      """, (site["id"], query, query, query, attention, LIMIT + 1, offset))]
+    for row in records:
+        row["status"] = status(row["on_hand"], row["reorder_at"])
+    history = [dict(r) for r in db.execute("""
+      SELECT b.id,b.counted_on,b.recorded_at,b.source_id,b.source_version,s.name AS source,
+        (SELECT count(*) FROM inventory_count_rows l WHERE l.batch_id=b.id) AS item_count
+      FROM inventory_batches b JOIN sources s ON s.id=b.source_id
+      WHERE b.store_id=? ORDER BY b.counted_on DESC,b.id DESC LIMIT 20
+      """, (site["id"],))]
+    return {"store": site, "summary": summary, "rows": records[:LIMIT],
+            "offset": offset, "next_offset": offset + LIMIT if len(records) > LIMIT else None,
+            "history": history}

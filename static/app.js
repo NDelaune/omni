@@ -50,6 +50,7 @@ const date = (s) => (s ? new Date(s).toLocaleString() : "Not supplied");
 const qty = (v) => (v == null ? "Unknown" : String(v));
 const tabs = [
   "Sources",
+  "Inventory",
   "Reconciliation",
   "Explore",
   "Cross-reference",
@@ -167,6 +168,7 @@ function render() {
   const content = {
     Reconciliation: dashboard,
     Sources: sources,
+    Inventory: inventoryPage,
     Explore: explore,
     "Cross-reference": cross,
     Exceptions: exceptions,
@@ -529,7 +531,8 @@ function sources() {
   draw();
   return [
     title("Import catalog", "Keep files and database snapshots together. Reconciliation is optional.",
-          btn("Import source", importer, "accent")),
+          box("actions", btn("Import source", importer, "accent"),
+              btn("Store inventory", () => navigate("Inventory")))),
     panel("Find imported sources",
       box("grid", field("Search catalog", searchInput), field("Source type", origin), field("Collection", collection)),
       count),
@@ -543,6 +546,175 @@ function sources() {
     list,
   ];
 }
+const inventoryLabels = { out: "Out of stock", low: "Low stock", counted: "Counted" };
+const inventoryFieldLabels = {
+  sku: "Item code (SKU / barcode)",
+  quantity: "Quantity on hand",
+  name: "Item name (optional)",
+  reorder_at: "Low-stock threshold (optional)",
+};
+let selectedStore = null;
+
+function localDate() {
+  const d = new Date();
+  return [d.getFullYear(), d.getMonth() + 1, d.getDate()]
+    .map((n) => String(n).padStart(2, "0")).join("-");
+}
+
+function addInventoryStore() {
+  const name = input();
+  name.required = true;
+  name.maxLength = 80;
+  name.placeholder = "Example: Downtown store";
+  modal(node("h2", "Add a store"), field("Store name", name),
+    btn("Add store", async () => {
+      selectedStore = (await api("inventory-store", { name: name.value })).id;
+      $("dialog").close();
+      await refresh();
+    }, "accent"));
+}
+
+function inventoryPage() {
+  const area = box("", node("p", "Loading your stores…"));
+  api("inventory-stores").then(({ stores }) => {
+    if (!area.isConnected) return;
+    if (!stores.length) {
+      area.replaceChildren(panel("Start here",
+        node("p", "Add a store, then import a file with an item code and a quantity column."),
+        btn("Add your first store", addInventoryStore, "accent")));
+      return;
+    }
+    if (!stores.some((s) => s.id === selectedStore)) selectedStore = stores[0].id;
+    const pick = select(stores.map((s) => [String(s.id), s.name]), String(selectedStore));
+    const query = input("", "search"), attention = input("", "checkbox");
+    query.placeholder = "Search item name or SKU";
+    const results = box("");
+    let generation = 0;
+    let appliedQuery = "";
+    let appliedAttention = false;
+    const load = async (offset = 0) => {
+      const request = ++generation;
+      selectedStore = Number(pick.value);
+      const report = await api("inventory-list", {
+        store: selectedStore, query: appliedQuery, attention: appliedAttention, offset,
+      });
+      if (!area.isConnected || request !== generation) return;
+      const { summary, rows } = report;
+      results.replaceChildren(
+        box("metrics",
+          metric("Items counted", summary.items),
+          metric("Out of stock", summary.out),
+          metric("Low stock", summary.low)),
+        node("p", summary.latest_count_date ? "Latest count date: " + summary.latest_count_date
+          : "No counts saved yet. Import a count file to get started."),
+        ...(rows.length ? [grid(
+          ["Item code", "Item", "On hand", "Status", "Counted on"],
+          rows.map((r) => [
+            r.sku, r.item_name || "—", String(r.on_hand),
+            node("span", inventoryLabels[r.status], "badge " +
+              (r.status === "out" ? "short" : r.status === "low" ? "review" : "complete")),
+            r.counted_on,
+          ]),
+        )] : [node("p", summary.items ? "No items match this filter." : "Items will appear here after you save a count.")]),
+        box("actions",
+          ...(offset ? [btn("Previous page", () => load(Math.max(0, offset - 100)))] : []),
+          ...(report.next_offset != null ? [btn("Next page", () => load(report.next_offset))] : []),
+          ...(report.history.length ? [btn("Count history", () => modal(
+            node("h2", report.store.name + " · Count history"),
+            grid(["Count date", "File", "Items", "Source version"], report.history.map((h) =>
+              [h.counted_on, h.source, String(h.item_count), h.source_version.slice(0, 12)])),
+          ))] : []),
+        ),
+      );
+    };
+    const searchInventory = async () => {
+      appliedQuery = query.value;
+      appliedAttention = attention.checked;
+      await load();
+    };
+    pick.onchange = () => load().catch((e) => notice(e.message));
+    query.onkeydown = (e) => {
+      if (e.key === "Enter") searchInventory().catch((err) => notice(err.message));
+    };
+    attention.onchange = () => searchInventory().catch((e) => notice(e.message));
+    area.replaceChildren(
+      panel("Select a store", field("Store", pick),
+        box("actions", btn("Import a count file", () => importer("Inventory"), "accent"),
+            btn("Use an imported file", () => inventoryCount(Number(pick.value), pick.selectedOptions[0].text)),
+            btn("Add another store", addInventoryStore))),
+      panel("Current inventory",
+        node("p", "These are the latest saved counts, not live sales balances. Items missing from a file are not counted as zero."),
+        box("grid", field("Find an item", query), field("Only low or out of stock", attention), btn("Search items", searchInventory)),
+        results),
+    );
+    return load();
+  }).catch((e) => { if (area.isConnected) area.replaceChildren(node("p", e.message, "alert")); });
+  return [
+    title("Store inventory", "Choose a store, preview your counts, then save."),
+    area,
+  ];
+}
+
+function inventoryCount(store, storeName, sourceId, presetDate, presetColumns) {
+  const eligible = state.sources.filter((s) => s.owner === state.user && !["Pages", "Paragraphs"].includes(s.config.table));
+  if (!eligible.length) {
+    modal(node("h2", "Import a count file first"),
+          node("p", "Use a spreadsheet or export containing one row per item."),
+          btn("Import count file", () => importer("Inventory"), "accent"));
+    return;
+  }
+  const file = select([["", "Choose a file"], ...eligible.map((s) => [String(s.id), s.name])],
+    sourceId ? String(sourceId) : "");
+  const when = input(presetDate || localDate(), "date");
+  const mapper = box("");
+  let nonce = 0;
+  const showColumns = async () => {
+    const generation = ++nonce;
+    mapper.replaceChildren();
+    if (!file.value) return;
+    const d = await api("inventory-source", { source: Number(file.value) });
+    if (generation !== nonce || !mapper.isConnected) return;
+    const selections = {};
+    const choices = [["", "Not selected"], ...d.columns.map((s, k) => [String(k), s || "Column " + (k + 1)])];
+    for (const [key, label] of Object.entries(inventoryFieldLabels)) {
+      const chosen = (presetColumns && Number(file.value) === sourceId ? presetColumns[key] : d.suggested[key]);
+      selections[key] = select(choices, chosen == null ? "" : String(chosen));
+      mapper.append(field(label, selections[key]));
+    }
+    mapper.append(btn("Preview counts", async () => {
+      const payload = {
+        store, source: Number(file.value), counted_on: when.value, version: d.version,
+        columns: Object.fromEntries(Object.entries(selections).map(([k, v]) =>
+          [k, v.value === "" ? null : Number(v.value)])),
+      };
+      const p = await api("inventory-preview", payload);
+      if (!mapper.isConnected || generation !== nonce) return;
+      modal(node("h2", "Review counts for " + p.store.name),
+        node("p", p.item_count + " items · " + p.counted_on + " · " + p.file),
+        node("p", p.out + " out of stock · " + p.low + " low stock" +
+          (p.historical ? " · " + p.historical + " older counts will be kept as history" : "")),
+        grid(["Item code", "Item", "Quantity", "Status"], p.sample.map((i) => [
+          i.sku, i.item_name || "—", String(i.on_hand), inventoryLabels[i.status],
+        ])),
+        ...(p.item_count > p.sample.length ? [node("p", "Showing first " + p.sample.length + " of " + p.item_count + " items.")] : []),
+        node("p", "Only the listed items are updated. A zero must be written explicitly in the file."),
+        box("actions", btn("Back to columns", () => inventoryCount(store, storeName, payload.source, payload.counted_on, payload.columns)),
+          btn("Save counts", async () => {
+            const result = await api("inventory-save", { ...payload, previous: p.previous });
+            $("dialog").close();
+            await refresh();
+            notice(result.duplicate ? "This count was already saved." : result.item_count + " item counts saved for " + p.store.name + ".");
+          }, "accent")),
+      );
+    }, "accent"));
+  };
+  file.onchange = () => showColumns().catch((e) => notice(e.message));
+  modal(node("h2", "Log a count · " + storeName),
+        node("p", "Choose the file and confirm which columns hold the item code and quantity."),
+        field("Imported file", file), field("Date counted", when), mapper);
+  showColumns().catch((e) => notice(e.message));
+}
+
 function manage(s) {
   const user = input();
   const actions = [];
@@ -561,7 +733,7 @@ function manage(s) {
     node("h2", s.name),
     node(
       "p",
-      "Reimport a file with this name to publish a new version. Deletion removes this source and its versions from the workspace.",
+      "Reimport a file with this name to publish a new version. Deletion removes this source, its versions, and any store counts based on them.",
     ),
     ...(state.shared ? [field("Workspace user", user)] : []),
     box(
@@ -572,7 +744,7 @@ function manage(s) {
         async () => {
           if (
             !confirm(
-              "Permanently delete " + s.name + " and its stored versions?",
+              "Permanently delete " + s.name + " and its stored versions and linked store counts?",
             )
           )
             return;
@@ -1098,7 +1270,7 @@ function reports() {
     ),
   ];
 }
-function importer() {
+function importer(returnTab = "Sources") {
   const file = input("", "file"), catalogName = input();
   catalogName.placeholder = "Leave blank to keep the filename";
   catalogName.maxLength = 110;
@@ -1125,7 +1297,7 @@ function importer() {
         data,
         modified: new Date(selected.lastModified).toISOString(),
       };
-      mapping(source, await api("preview", source));
+      mapping(source, await api("preview", source), returnTab);
     },
     "accent",
   );
@@ -1141,7 +1313,7 @@ function importer() {
     next,
   );
 }
-function mapping(source, preview) {
+function mapping(source, preview, returnTab = "Sources") {
   const labels = catalogFields(preview.catalog || {
     origin: source.name.toLowerCase().endsWith(".xlsx") ? "excel" : "file",
     collection: "", tags: [],
@@ -1265,8 +1437,14 @@ function mapping(source, preview) {
           },
         });
         $("dialog").close();
-        active = "Sources";
+        active = returnTab;
         await refresh();
+        if (returnTab === "Inventory" && selectedStore) {
+          const imported = state.sources.find((s) => s.name === source.name && s.owner === state.user);
+          const { stores } = await api("inventory-stores");
+          const site = stores.find((s) => s.id === selectedStore);
+          if (site && imported) inventoryCount(site.id, site.name, imported.id);
+        }
       },
       "accent",
     ),

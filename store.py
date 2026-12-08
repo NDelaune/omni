@@ -5,6 +5,7 @@ import sqlite3
 from contextlib import closing
 from datetime import UTC, datetime, timedelta
 
+import inventory
 from engine import report, validate
 
 
@@ -38,6 +39,7 @@ def initialize(path):
         CREATE TABLE IF NOT EXISTS snapshot_inputs(snapshot INTEGER REFERENCES snapshots ON DELETE CASCADE,source INTEGER REFERENCES sources ON DELETE CASCADE,PRIMARY KEY(snapshot,source));
         CREATE TRIGGER IF NOT EXISTS forget_snapshots BEFORE DELETE ON sources BEGIN DELETE FROM snapshots WHERE id IN (SELECT snapshot FROM snapshot_inputs WHERE source=OLD.id); END;
         """)
+        inventory.initialize(db)
 
 
 def issue(db, tenant, user, *, ttl_days=None):

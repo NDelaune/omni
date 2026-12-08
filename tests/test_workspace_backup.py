@@ -1,3 +1,4 @@
+from contextlib import closing
 import os
 from pathlib import Path
 import sqlite3
@@ -56,7 +57,7 @@ class WorkspaceBackup(unittest.TestCase):
         with tempfile.TemporaryDirectory() as base:
             root = Path(base)
             unrelated, live, dest = (root / n for n in ("other.db", "live.db", "target.db"))
-            with sqlite3.connect(unrelated) as db:
+            with closing(sqlite3.connect(unrelated)) as db, db:
                 db.execute("CREATE TABLE unrelated (x)")
             with self.assertRaisesRegex(ValueError, "expected Omni"):
                 copy_workspace(unrelated, dest)

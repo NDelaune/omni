@@ -1,6 +1,23 @@
-# Omni purchasing workspace
+# Omni
 
-Omni reconciles purchase orders against receiving records and shows the evidence behind each balance. Both editions run the same import, reporting and permission code. This repository delivers a pilot application. Shared production deployment and a real purchasing close still require verification.
+Omni helps a purchasing team answer **“Which purchase orders are still short?”** Import the supplier’s order and the warehouse’s receiving records, then open a purchase-order line to see the balance and the original rows behind it. Add a sales export to see units sold and customer returns alongside the purchasing figures.
+
+In the included example, the purchase order for Northline Supply lists **10 cases of SKU `00042`**. Each case holds 12 units. The warehouse receives 48, 36 and 12 units in three shipments. Once the buyer confirms that the warehouse code `W-42` refers to the same product, Omni shows **120 ordered − 96 received = 24 outstanding**. A different order line has a missing pack size, so its balance stays **Unknown**.
+
+Omni is a working pilot. The local edition runs in your browser on one computer. The shared edition uses the same calculations and adds company accounts and source sharing. The example uses synthetic records. Validation against a real purchasing close and deployment on a production server are still pending. [Delivery status and roadmap](STATUS.md)
+
+## What you can do in each workspace
+
+| Workspace | What you can do |
+|---|---|
+| **Reconciliation** | Ask about short, completed or unresolved orders. Filter PO lines by status, see ordered and received quantities, and select **Trace** to inspect the source rows, unit conversions and original files. Set the dates and warehouses expected for a close. |
+| **Sources** | Upload a file, preview its contents, select a sheet or table and map columns. Inspect original rows, download a source, group records, or reimport a revised copy. See the owner, active version, import time and freshness warning. In shared mode, manage read access and accept sources offered by teammates. |
+| **Explore** | Search across accessible documents and tables. Look up orders by PO, supplier, SKU, description or status, change the sort order, and save a text search for later. |
+| **Cross-reference** | Inspect confirmed supplier SKU aliases and the evidence behind them. Open proposed matches for review. |
+| **Exceptions** | Investigate conflicting event IDs, unmatched receipt lines, missing quantities or pack sizes, unavailable formula results and excluded rows. Preview the effect of a proposed SKU alias before confirming it. For a source-data error, correct the original file and reimport it. |
+| **Reports** | Review the SKU summary, calculation definition, covered sources and warehouse gaps. Export an Excel workbook for review or JSON for the full evidence record. Save a snapshot before a refresh and compare its outstanding balances with today’s results. |
+
+The question box recognizes a small set of purchasing questions. For a custom inspection log or another table outside the purchasing model, import it as **reference** and use search or **Group and summarize**. You can select two grouping fields, filter rows, count records, sum a numeric column and inspect the source locations behind each group. These features run without an external AI service.
 
 ## Open the local edition
 
@@ -41,6 +58,30 @@ Use the owner's closing reconciliation as the comparison. Record the number of i
 | Google, Microsoft, Amazon and other systems | Supported portable exports | Uploaded copies use Omni ownership and sharing. Native file pickers, provider ACL synchronization, live change feeds and automatic refresh remain open work. |
 
 All files are snapshots. The imported file's last-modified date, when supplied by the browser, describes that copy. Source-system freshness must come from the business export. A local SQL owner must explicitly remove an imported snapshot when its underlying grant or source is withdrawn. Additional source formats and industry integrations remain subject to pilot demand.
+
+## Map your own files
+
+Your column names can differ from Omni’s. During import, select a record type and map the columns that carry these values.
+
+| Record type | Required fields | Example or detail |
+|---|---|---|
+| **Orders** | Supplier, PO, line, SKU, quantity, unit | For an order in cases, also map **pack** to the number of individual units per case. |
+| **Receipts** | Supplier, PO, line, SKU, event, quantity, unit | **Event** identifies one receipt line. Separate partial shipments have separate IDs. Map **warehouse** to check rows against the declared warehouse list. Use **kind** for a supplier return. |
+| **Sales** | Supplier, SKU, event, kind, quantity, unit | Use **sale** or **customer return** as the kind. Copies of the same transaction line should carry the same event ID and accounting values. |
+| **Reference** | No business-field mappings required | Keep a price list, inspection log or document available for searches and evidence lookup. |
+
+Choose the header and ending row from the populated rows shown in the preview. Keep identifiers such as `00042` intact. For an Excel workbook, select the sheet and detail range you intend to analyze. The pilot accepts files up to **5 MiB** and supports up to **40 active sources per company**.
+
+## How to read a balance
+
+| Status | Meaning |
+|---|---|
+| **Short** | Ordered units exceed net received units. The positive balance is the quantity still due. |
+| **Complete** | The quantities match and receipt coverage is sufficient. The balance is zero. |
+| **Over** | Net received units exceed ordered units. A negative balance shows the overage. |
+| **Review** | Omni needs more evidence to determine the balance. Check the line’s trace, receipt coverage and exceptions. |
+
+**Outstanding units = ordered units − (received units − units returned to the supplier).** An observed receipt quantity can still be useful when the final balance is unknown. Sales and customer returns are reported separately. In the sample, two rows support the same 18-unit sale, and a separate row records a two-unit customer return. The 24-unit PO shortage stays the same.
 
 ## Matching and source selection
 

@@ -1,0 +1,93 @@
+# Omni purchasing workspace
+
+Omni reconciles purchase orders against receiving records and shows the evidence behind each balance. Both editions run the same import, reporting and permission code. This repository delivers a pilot application. Shared production deployment and a real purchasing close still require verification.
+
+## Open the local edition
+
+On Windows, open **Start Omni.cmd**. The launcher uses the installed Python interpreter to create a private environment in LocalAppData, installs the pinned dependencies on first use and opens your browser. Keep its console open while working. The local database lives in `~/.omni/workspace.sqlite3`. It persists across restarts. Starting another instance on the same port fails before rotating the access key.
+
+On macOS or Linux, run these commands from this directory using Python 3.11 or newer.
+
+```sh
+python3 -m venv .venv
+.venv/bin/python -m pip install -r requirements.txt
+.venv/bin/python app.py
+```
+
+Select **Load example workspace** in an empty workspace, or choose **Import source** for your own files. To keep a pilot period separate from the demonstration, start with `python app.py --db /path/to/pilot.sqlite3`. A local workspace trusts the operating-system account running it.
+
+## Reproduce the acceptance result
+
+1. The [answer sheet](examples/ANSWER-KEY.md) defines the synthetic December close. The sample command imports the same three files supplied under `examples/`. For a manual import, choose **orders**, **receipts**, and **sales** respectively, accept the matching column names, and confirm full East-warehouse coverage on the receiving file.
+2. Open **Exceptions**. Preview the W-42 alias. The receiving note identifies supplier product 00042. Check the preview, then confirm it. A confirmation belongs to the current user, supplier and supporting source versions.
+3. Open **Reconciliation**, ask “Which purchase orders are still short?”, and trace PO-1048 line 10. Ten cases at 12 each give 120 ordered. Receipt lines of 48, 36 and 12 give 96 received. The balance is 24 units. The missing pack size on line 20 leaves its balance unknown.
+4. Open **Reports** to see quantities by SKU, download the workbook or evidence JSON, or save a snapshot before refreshing. Reimporting unchanged content with unchanged import settings preserves its version. A changed selection, coverage statement or file modification timestamp creates a new version. Reconfirm an alias when its supporting versions change.
+
+## AWS Quick file-export pilot
+
+Use an authorized export of the actual period. For Quick Sight, export a line-level table visual with transaction-line keys. The export inherits the visible fields and filters. Record the dates, warehouses, filters and expected coverage in the import dialog. For a multi-warehouse close, select **Set close scope** on Reconciliation, enter inclusive dates and name every expected warehouse. At receipt import, enter the dates and warehouse names only if the export covers all receipts for that scope. Omni combines matching declarations across your authorized receipt files, checks mapped warehouse values and lists missing or incompatible evidence. A header-only export can document a warehouse with zero receipts. These dates describe export coverage. They do not filter transactions or orders. In a legacy workspace using only the single-file completeness checkbox, the confirmed file must cover **all** expected orders in the analysis. For partial coverage, Omni can show observed receipts and leaves the final balance unknown. Generated Quick documents are accepted as downloaded files, with the fidelity in the table below. Verify their contents against the business records before treating them as orders. [AWS Quick Sight export documentation](https://docs.aws.amazon.com/quicksuite/latest/userguide/exporting-data.html) · [AWS Quick document downloads](https://docs.aws.amazon.com/quick/latest/userguide/document-and-visual-creation.html)
+
+Use the owner's closing reconciliation as the comparison. Record the number of independently checked lines, exact agreements, unresolved matches, material differences with their evidence, minutes spent, input rows and elapsed import time. The example is synthetic and supplies no business accuracy or time-savings estimate.
+
+## Source capabilities
+
+| Input | What Omni retains | Calculation and refresh |
+|---|---|---|
+| UTF-8 CSV and TSV | Original bytes, populated rows, fields and physical ending line numbers | Map headers and a range. Manual versioned reimport. |
+| XLSX | Original workbook, worksheets, row ranges, values, formula text and stored results | One selected table per source. Hidden rows, exact total labels and SUBTOTAL formulas are excluded. Unavailable formula results enter review. Macros are rejected and external links are never refreshed. |
+| DOCX | Original document, body paragraphs, table cells and logical row references | Map a selected table like an order sheet. References identify Word structure. Printed pagination, nested tables and layout reconstruction have limited coverage. |
+| Text PDF | Original PDF, extracted page text and page references | Searchable reference evidence. Verify quantities manually. OCR and automatic PDF line-item reconstruction are pending. |
+| SQLite and PostgreSQL views | Selected view, stable record key, extraction timestamp, CSV snapshot and original values in the snapshot | Operator-run snapshot refresh. SQLite integration tested locally. PostgreSQL requires the optional psycopg driver and a configured read-only database account. |
+| Google, Microsoft, Amazon and other systems | Supported portable exports | Uploaded copies use Omni ownership and sharing. Native file pickers, provider ACL synchronization, live change feeds and automatic refresh remain open work. |
+
+All files are snapshots. The imported file's last-modified date, when supplied by the browser, describes that copy. Source-system freshness must come from the business export. A local SQL owner must explicitly remove an imported snapshot when its underlying grant or source is withdrawn. Additional source formats and industry integrations remain subject to pilot demand.
+
+## Matching and source selection
+
+Orders use supplier, PO and PO line. Receipts also require a matching canonical SKU and stable receipt-line event ID. Sales use supplier and a stable sale-line event ID. Within each role, the event identifier must identify a single line across all imported systems. If a supplier reuses invoice numbers, create a stable composite line identifier in its approved export or database view. Collisions with different values enter review. Identical corroborating lines count once. Sales never reduce unreceived PO quantities. A supplier return reduces received units. A customer return appears in the sales summary.
+
+Quantities use decimal arithmetic and case conversions use the pack size on the approved source row. Fix a missing pack size by correcting the source and publishing a new version. The pilot does not infer a pack size. In the source explorer, “Group and summarize” operates on the selected populated range. It supports two grouping columns, row counts, exact sums and a row text filter. Each result lists its source locations. Workbooks with nonstandard subtotal conventions require the importer to select detail-only rows before using the result.
+
+## Shared server pilot
+
+Run a single application host on a private encrypted volume with restricted OS access. The application binds to loopback. Terminate HTTPS at a reverse proxy and preserve the public Host header. Use an administrator-controlled isolated/rootless container runtime for parsing. Users cannot submit SQL, connector manifests, parser flags or image names to the web server.
+
+```sh
+docker build -f Dockerfile.parser -t omni-parser:1 .
+python app.py --db /private/omni/team.sqlite3 --issue-key Acme buyer
+python app.py --db /private/omni/team.sqlite3 --issue-key Acme receiving
+python app.py --db /private/omni/team.sqlite3 --shared-origin https://omni.example.com
+```
+
+Issue each key through a private administrative channel. A key grants that user's session access until rotated. Reissuing the company/user key revokes its predecessor. Only its hash is stored. Shared parser jobs have no network, mounts or credentials and use a read-only filesystem, resource limits and an unprivileged UID. Missing isolation causes shared imports to fail. Local parsing uses a subprocess, clean environment, time and file limits, and Python network restrictions. It retains the local user's OS privileges. Use shared-mode isolation for untrusted external uploads. External AI is absent from these workflows.
+
+The owner grants read access from **Sources → Manage**. The recipient selects the offered source before it affects their calculations. Revocation is evaluated server-side for joins, raw records, previews, original-file download, reports, snapshots and exports. The browser retains what it has already displayed. A previously downloaded file remains with the recipient. Grants include historical versions of that source while active.
+
+## Approved SQL snapshots
+
+An operator places a JSON manifest on the server and runs `python sql_snapshot.py manifest.json --db /private/omni/team.sqlite3`. The owner must already exist in Omni. The source connection opens a preselected view in a read-only transaction with time and row limits. Rows must have unique non-null keys. The first-party snapshot is a CSV representation. Database-native types and SQL NULL need application-specific mappings where an empty string has business significance.
+
+```json
+{
+  "driver": "sqlite", "database": "/approved/warehouse.sqlite3",
+  "view": "approved_receiving_lines", "key": "receipt_line_id",
+  "company": "Acme", "owner": "receiving", "snapshot": "east-receipts.csv",
+  "role": "receipts", "coverage": "December close, East warehouse only",
+  "complete": false,
+  "columns": {"supplier":"supplier","po":"po","line":"line","sku":"sku",
+              "quantity":"quantity","unit":"unit","event":"receipt_line_id"}
+}
+```
+
+SQL receipt manifests can include a `receipt_scope` object with ISO `start` and `end` dates and a `warehouses` list.
+
+For PostgreSQL install `psycopg[binary]` in the operator environment, set `driver` to `postgresql`, replace `database` with a libpq `service` name, and provide `schema` if needed. Keep credentials in the operator's protected libpq configuration. Grant SELECT only on approved views.
+
+## Storage, recovery and release checks
+
+SQLite transactions publish originals, parsed data and version metadata together. The workspace caps stored source revisions at 48 MiB per company. Originals and extracted revisions are retained until source deletion. Deletion also removes grants, dependent saved reports and alias confirmations. The five newest report snapshots per user are retained. Audit records retain the actor, action, source ID and time. There is no external search index or server response cache. Deletion is logical and SQLite pages, WAL files, exported copies and existing backups have separate lifetimes.
+
+Use SQLite's online backup API for an active database. Store backups on encrypted storage with an owner-defined expiry. Restore into a separate directory before switching traffic. The included restore test verifies totals, revocation and audit history. Shared production release still needs a host-specific TLS, key-handling, backup-retention and restore exercise. Local SQLite storage is plaintext at the application layer. OS volume encryption and service account permissions must be provided by the deployment.
+
+Run `python -m unittest discover -s tests -v` from this directory. Tests cover the fixture, permissions, saved-report revocation, failed and repeated imports, conflicts, file types, literal-cell spreadsheet export, pivots, approved SQLite views and backup restoration. CI configuration includes Windows, macOS, Linux and the Linux parser image. All 13 tests passed on Windows and in a Linux container. The three-file and access/restore cases also passed with the shared Docker worker. macOS verification remains pending. Production SSO, recurring refresh, native cloud permissions, OCR, PDF table extraction, broader connectors and a measured live business close remain later milestones.
+

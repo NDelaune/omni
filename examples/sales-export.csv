@@ -1,0 +1,4 @@
+supplier,sku,event,kind,quantity,unit
+Northline Supply,00042,S-81,sale,18,each
+Northline Supply,00042,S-81,sale,18,each
+Northline Supply,00042,T-9,customer return,2,each

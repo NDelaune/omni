@@ -1,0 +1,542 @@
+"""Omni local and shared WSGI application."""
+
+import argparse
+import base64
+import contextlib
+import json
+import os
+import re
+import subprocess
+import sys
+import tempfile
+import threading
+import webbrowser
+from pathlib import Path
+from urllib.parse import quote, urlsplit
+
+from waitress import create_server
+
+import store
+from analysis_tools import export_book, pivot
+from engine import FIELDS, REQUIRED, validate_scope
+from extract import MAX_FILE
+
+ROOT = Path(__file__).resolve().parent
+SAMPLES = {
+    "supplier-orders.csv": "orders",
+    "warehouse-receiving.xlsx": "receipts",
+    "sales-export.csv": "sales",
+}
+SLOTS = threading.BoundedSemaphore(2)
+
+
+def parse(name, data, isolated=False):
+    if not 0 < len(data) <= MAX_FILE:
+        raise ValueError("Select a file between 1 byte and 5 MiB.")
+    if not SLOTS.acquire(timeout=2):
+        raise ValueError("Import workers are busy. Retry in a moment.")
+    try:
+        with tempfile.TemporaryDirectory() as tmp:
+            env = {
+                k: os.environ[k]
+                for k in ("SystemRoot", "WINDIR", "LANG")
+                if k in os.environ
+            }
+            try:
+                command = [sys.executable, "-I", str(ROOT / "extract.py"), name]
+                if isolated:
+                    command = [
+                        "docker",
+                        "run",
+                        "--rm",
+                        "--pull=never",
+                        "--network=none",
+                        "--read-only",
+                        "--cap-drop=ALL",
+                        "--security-opt=no-new-privileges",
+                        "--memory=512m",
+                        "--memory-swap=512m",
+                        "--pids-limit=16",
+                        "--cpus=1",
+                        "-i",
+                        "omni-parser:1",
+                        name,
+                    ]
+                proc = subprocess.run(
+                    command,
+                    check=False,
+                    input=data,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.DEVNULL,
+                    timeout=25,
+                    cwd=tmp,
+                    env=None if isolated else env,
+                )
+            except FileNotFoundError:
+                raise ValueError(
+                    "Isolated parser unavailable. Install the Omni parser image on the server."
+                ) from None
+            except subprocess.TimeoutExpired:
+                raise ValueError("Import exceeded the processing time limit.") from None
+        if proc.returncode or not proc.stdout:
+            try:
+                msg = json.loads(proc.stdout)["error"]
+            except (ValueError, KeyError, TypeError):
+                msg = "The file-processing worker could not read this file."
+            raise ValueError(msg)
+        return json.loads(proc.stdout)
+    finally:
+        SLOTS.release()
+
+
+def defaults(table, role):
+    headers = [s.strip().lower() for s in table["rows"][0]["values"]]
+    return {
+        "role": role,
+        "table": table["name"],
+        "header": 0,
+        "end": len(table["rows"]),
+        "columns": {f: headers.index(f) for f in FIELDS if f in headers},
+        "coverage": "",
+    }
+
+
+def safe_name(value):
+    if not isinstance(value, str) or not re.fullmatch(
+        r"[^/\\:\x00-\x1f\x7f]{1,150}", value
+    ):
+        raise ValueError("Invalid filename.")
+    return value
+
+
+class Application:
+    def __init__(self, path, origin, shared=False):
+        self.path, self.origin, self.shared = path, origin, shared
+        store.initialize(path)
+
+    def __call__(self, e, start):
+        status = "200 OK"
+        headers = [
+            ("Cache-Control", "no-store"),
+            ("X-Content-Type-Options", "nosniff"),
+            ("Referrer-Policy", "no-referrer"),
+            (
+                "Content-Security-Policy",
+                "default-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+            ),
+        ]
+        mime = "application/json"
+        try:
+            if (
+                e.get("HTTP_HOST") != urlsplit(self.origin).netloc
+                or e.get("HTTP_ORIGIN", self.origin) != self.origin
+            ):
+                raise PermissionError()
+            path, method = e["PATH_INFO"], e["REQUEST_METHOD"]
+            if method == "GET" and path in ("/", "/app.js", "/style.css"):
+                file = ROOT / "static" / ({"/": "index.html"}.get(path, path[1:]))
+                mime = {
+                    ".html": "text/html; charset=utf-8",
+                    ".js": "text/javascript",
+                    ".css": "text/css",
+                }[file.suffix]
+                payload = file.read_bytes()
+            else:
+                with contextlib.closing(store.connect(self.path)) as db, db:
+                    token = e.get("HTTP_AUTHORIZATION", "").removeprefix("Bearer ")
+                    user = db.execute(
+                        "SELECT tenant,user FROM accounts WHERE token=?",
+                        (store.digest(token.encode()),),
+                    ).fetchone()
+                    if not user:
+                        raise PermissionError()
+                    who = tuple(user)
+                    if method == "POST":
+                        if (
+                            e.get("CONTENT_TYPE", "").split(";")[0]
+                            != "application/json"
+                        ):
+                            raise ValueError("Use a JSON request.")
+                        n = int(e.get("CONTENT_LENGTH") or 0)
+                        if not 0 < n <= 7 * 1024 * 1024:
+                            raise ValueError("Request exceeds the import limit.")
+                        body = json.loads(e["wsgi.input"].read(n))
+                        if not isinstance(body, dict):
+                            raise ValueError("Expected a JSON object.")
+                    else:
+                        body = {}
+                    result = self.route(db, who, method, path, body)
+                    if isinstance(result, tuple):
+                        name, payload, mime = result
+                        headers.append(
+                            (
+                                "Content-Disposition",
+                                "attachment; filename*=UTF-8''" + quote(name, safe=""),
+                            )
+                        )
+                    else:
+                        payload = json.dumps(
+                            result, default=str, allow_nan=False
+                        ).encode()
+        except PermissionError:
+            status, payload = (
+                "403 Forbidden",
+                b'{"error":"Access denied. Open your workspace with a valid access key."}',
+            )
+        except (ValueError, KeyError, TypeError, IndexError) as exc:
+            msg = (
+                str(exc) if type(exc) is ValueError else "Invalid request or selection."
+            )
+            status, payload = (
+                "400 Bad Request",
+                json.dumps({"error": msg[:220]}).encode(),
+            )
+        except LookupError:
+            status, payload = "404 Not Found", b'{"error":"Resource unavailable."}'
+        except Exception:  # noqa: BLE001 - suppress sensitive server details at the HTTP boundary
+            status, payload = (
+                "500 Internal Server Error",
+                b'{"error":"Workspace operation failed. Check local storage and retry."}',
+            )
+        start(
+            status,
+            headers + [("Content-Type", mime), ("Content-Length", str(len(payload)))],
+        )
+        return [payload]
+
+    def route(self, db, who, method, path, b):
+        if path in ("/api/preview", "/api/import") and method == "POST":
+            name = safe_name(b["name"])
+            previous = store.head(db, who, name)
+            base = previous["head"] if previous else None
+            try:
+                data = base64.b64decode(b["data"], validate=True)
+                tables = parse(name, data, self.shared)
+            except ValueError:
+                if previous:
+                    db.execute(
+                        "UPDATE sources SET warning=? WHERE id=? AND head=?",
+                        ("Latest read failed at " + store.now(), previous["id"], base),
+                    )
+                    db.commit()
+                raise
+            if path.endswith("preview"):
+                return {
+                    "base": base,
+                    "tables": [
+                        {**t, "count": len(t["rows"]), "rows": t["rows"][:50]}
+                        for t in tables
+                    ],
+                    "fields": FIELDS,
+                    "required": REQUIRED,
+                }
+            cfg = b["config"]
+            if (
+                not isinstance(cfg, dict)
+                or set(cfg)
+                - {
+                    "role",
+                    "table",
+                    "columns",
+                    "header",
+                    "end",
+                    "coverage",
+                    "receipt_scope",
+                    "modified",
+                    "complete",
+                }
+                or len(json.dumps(cfg)) > 8192
+            ):
+                raise ValueError("Invalid source configuration.")
+            if (
+                not isinstance(cfg.get("coverage", ""), str)
+                or len(cfg.get("coverage", "")) > 500
+            ):
+                raise ValueError("Coverage note is limited to 500 characters.")
+            db.execute("BEGIN IMMEDIATE")
+            return {
+                "version": store.publish(db, who, name, data, tables, cfg, b["base"])
+            }
+        db.execute("BEGIN IMMEDIATE" if method == "POST" else "BEGIN")
+        if method == "GET" and path == "/api/workspace":
+            ss = store.sources(db, who)
+            invitations = [
+                dict(r)
+                for r in db.execute(
+                    "SELECT s.id,s.name,s.owner FROM grants g JOIN sources s ON s.id=g.source WHERE s.tenant=? AND g.user=? AND g.accepted=0",
+                    who,
+                )
+            ]
+            return {
+                "user": who[1],
+                "tenant": who[0],
+                "shared": self.shared,
+                "invitations": invitations,
+                "sources": [{k: v for k, v in s.items() if k != "tables"} for s in ss],
+                "report": store.current_report(db, who, ss),
+                "views": [
+                    dict(r)
+                    for r in db.execute(
+                        "SELECT name,criteria FROM views WHERE tenant=? AND user=?", who
+                    )
+                ],
+            }
+        if method == "POST" and path == "/api/sample":
+            if store.sources(db, who):
+                raise ValueError("Open an empty workspace to load the example.")
+            for name, role in SAMPLES.items():
+                data = (ROOT / "examples" / name).read_bytes()
+                tables = parse(name, data, self.shared)
+                cfg = defaults(tables[0], role)
+                cfg["coverage"] = "Synthetic December close · East warehouse"
+                cfg["complete"] = True
+                store.publish(db, who, name, data, tables, cfg, None)
+            return {"ok": True}
+        if method == "POST" and path in ("/api/alias-preview", "/api/alias-confirm"):
+            return store.resolve(db, who, b, path.endswith("confirm"))
+        if method == "POST" and path == "/api/close-scope":
+            scope = validate_scope(b)
+            db.execute(
+                "INSERT OR REPLACE INTO close_scopes VALUES(?,?,?)",
+                (*who, json.dumps(scope)),
+            )
+            store.audit(db, who, "set-close-scope")
+            return {"ok": True}
+        if method == "POST" and path == "/api/view":
+            name, criteria = b["name"], b["criteria"]
+            if (
+                not isinstance(name, str)
+                or not isinstance(criteria, str)
+                or not 0 < len(name) <= 80
+                or len(criteria) > 200
+            ):
+                raise ValueError("Enter a view name and a short search.")
+            db.execute(
+                "INSERT OR REPLACE INTO views VALUES(?,?,?,?)", (*who, name, criteria)
+            )
+            return {"ok": True}
+        if method == "POST" and path == "/api/snapshot":
+            result = store.current_report(db, who)
+            encoded = json.dumps(result, default=str)
+            if len(encoded) > 2 * 1024 * 1024 or not result["sources"]:
+                raise ValueError(
+                    "Snapshots require at least one source and a report under 2 MiB."
+                )
+            sid = db.execute(
+                "INSERT INTO snapshots(tenant,user,saved,report) VALUES(?,?,?,?)",
+                (*who, store.now(), encoded),
+            ).lastrowid
+            db.executemany(
+                "INSERT INTO snapshot_inputs VALUES(?,?)",
+                [(sid, s["id"]) for s in result["sources"]],
+            )
+            db.execute(
+                "DELETE FROM snapshots WHERE tenant=? AND user=? AND id NOT IN (SELECT id FROM snapshots WHERE tenant=? AND user=? ORDER BY id DESC LIMIT 5)",
+                (*who, *who),
+            )
+            store.audit(db, who, "save-report")
+            return {"ok": True}
+        if method == "GET" and path == "/api/history":
+            visible = {r["id"] for r in store.visible(db, who)}
+            history = []
+            for item in db.execute(
+                "SELECT * FROM snapshots WHERE tenant=? AND user=? ORDER BY id DESC",
+                who,
+            ):
+                ids = {
+                    r[0]
+                    for r in db.execute(
+                        "SELECT source FROM snapshot_inputs WHERE snapshot=?",
+                        (item["id"],),
+                    )
+                }
+                if ids and ids <= visible:
+                    result = json.loads(item["report"])
+                    history.append(
+                        {
+                            "saved": item["saved"],
+                            "receipt_coverage": result.get("receipt_coverage"),
+                            "version": result["version"],
+                            "lines": [
+                                {
+                                    k: l[k]
+                                    for k in (
+                                        "supplier",
+                                        "po",
+                                        "line",
+                                        "sku",
+                                        "outstanding",
+                                    )
+                                }
+                                for l in result["lines"]
+                            ],
+                        }
+                    )
+            return history
+        if method == "POST" and path == "/api/search":
+            query = str(b["query"]).strip().casefold()
+            if not 1 <= len(query) <= 200:
+                raise ValueError("Enter 1–200 characters.")
+            hits = []
+            for source in store.sources(db, who):
+                for t in source["tables"]:
+                    for row in t["rows"]:
+                        if query in " ".join(row["values"]).casefold():
+                            hits.append(
+                                {
+                                    "id": source["id"],
+                                    "source": source["name"],
+                                    "table": t["name"],
+                                    "location": row["location"],
+                                    "excerpt": " | ".join(row["values"])[:500],
+                                }
+                            )
+                            if len(hits) == 100:
+                                return {"hits": hits, "capped": True}
+            return {"hits": hits, "capped": False}
+        if method == "POST" and path == "/api/pivot":
+            allowed = store.visible(db, who, b["id"])
+            if not allowed:
+                raise PermissionError()
+            source = allowed[0]
+            cfg = json.loads(source["config"])
+            table = next(
+                t for t in json.loads(source["tables"]) if t["name"] == cfg["table"]
+            )
+            return pivot(
+                table,
+                cfg,
+                b["group"],
+                b["column"],
+                b["measure"],
+                str(b.get("query", ""))[:200],
+            )
+        if method == "GET" and path in ("/api/export", "/api/workbook"):
+            audit = store.current_report(db, who)
+            store.audit(db, who, "export")
+            if path.endswith("workbook"):
+                return (
+                    "omni-reconciliation.xlsx",
+                    export_book(audit),
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                )
+            return (
+                "omni-reconciliation.json",
+                json.dumps(audit, indent=2, default=str).encode(),
+                "application/json",
+            )
+        if method == "POST" and path == "/api/accept":
+            count = db.execute(
+                "UPDATE grants SET accepted=1 WHERE source=? AND user=? AND source IN (SELECT id FROM sources WHERE tenant=?)",
+                (b["id"], who[1], who[0]),
+            ).rowcount
+            if not count:
+                raise PermissionError()
+            store.audit(db, who, "accept-source", b["id"])
+            return {"ok": True}
+        if method == "POST" and path in ("/api/grant", "/api/revoke", "/api/delete"):
+            sid = b["id"]
+            if not db.execute(
+                "SELECT 1 FROM sources WHERE id=? AND tenant=? AND owner=?", (sid, *who)
+            ).fetchone():
+                raise PermissionError()
+            if path.endswith("delete"):
+                for rule in db.execute(
+                    "SELECT rowid,proof FROM rules WHERE tenant=?", (who[0],)
+                ).fetchall():
+                    if any(p["id"] == sid for p in json.loads(rule["proof"])):
+                        db.execute("DELETE FROM rules WHERE rowid=?", (rule["rowid"],))
+                db.execute("DELETE FROM sources WHERE id=?", (sid,))
+            else:
+                user = b["user"]
+                if not db.execute(
+                    "SELECT 1 FROM accounts WHERE tenant=? AND user=?", (who[0], user)
+                ).fetchone():
+                    raise ValueError("Unknown workspace user.")
+                if path.endswith("grant"):
+                    db.execute(
+                        "INSERT OR IGNORE INTO grants(source,user) VALUES(?,?)",
+                        (sid, user),
+                    )
+                else:
+                    db.execute(
+                        "DELETE FROM grants WHERE source=? AND user=?", (sid, user)
+                    )
+            store.audit(db, who, path[5:], sid)
+            return {"ok": True}
+        if method == "GET" and (
+            m := re.fullmatch(
+                r"/api/source/(\d+)(/original)?(?:/([a-f0-9]{64}))?", path
+            )
+        ):
+            sid = int(m[1])
+            allowed = store.visible(db, who, sid)
+            s = allowed[0] if allowed else None
+            if not s:
+                raise PermissionError()
+            if m[2]:
+                store.audit(db, who, "download-original", sid)
+                rev = db.execute(
+                    "SELECT original FROM revisions WHERE source=? AND version=?",
+                    (sid, m[3] or s["head"]),
+                ).fetchone()
+                if not rev:
+                    raise LookupError()
+                return s["name"], rev[0], "application/octet-stream"
+            return {"name": s["name"], "tables": json.loads(s["tables"])}
+        raise LookupError()
+
+
+def main():
+    p = argparse.ArgumentParser(description="Omni reconciliation workspace")
+    p.add_argument(
+        "--db", type=Path, default=Path.home() / ".omni" / "workspace.sqlite3"
+    )
+    p.add_argument("--port", type=int, default=8743)
+    p.add_argument(
+        "--shared-origin", help="Public HTTPS origin behind a TLS reverse proxy"
+    )
+    p.add_argument("--issue-key", nargs=2, metavar=("COMPANY", "USER"))
+    p.add_argument("--no-browser", action="store_true")
+    p.add_argument(
+        "--serve-only",
+        action="store_true",
+        help="Keep existing keys and start without a browser",
+    )
+    args = p.parse_args()
+    os.umask(0o077)
+    args.db.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    origin = args.shared_origin or f"http://127.0.0.1:{args.port}"
+    if args.shared_origin and (
+        urlsplit(origin).scheme != "https"
+        or not urlsplit(origin).hostname
+        or urlsplit(origin).path
+        or urlsplit(origin).username
+    ):
+        p.error("Use a public HTTPS origin without a path.")
+    app = Application(args.db, origin, bool(args.shared_origin))
+    if args.issue_key:
+        with contextlib.closing(store.connect(args.db)) as db, db:
+            print(store.issue(db, *args.issue_key))
+        return
+    server = create_server(
+        app,
+        host="127.0.0.1",
+        port=args.port,
+        max_request_body_size=7 * 1024 * 1024,
+        threads=6,
+    )
+    if not args.shared_origin and not args.serve_only:
+        with contextlib.closing(store.connect(args.db)) as db, db:
+            token = store.issue(db, "Local workspace", "Local owner")
+        url = origin + "/#" + token
+        if args.no_browser:
+            print(url, flush=True)
+        else:
+            threading.Timer(0.8, webbrowser.open, args=(url,)).start()
+    print(f"Omni running at {origin}. Press Ctrl+C to stop.", flush=True)
+    server.run()
+
+
+if __name__ == "__main__":
+    main()

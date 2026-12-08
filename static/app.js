@@ -1,0 +1,1145 @@
+"use strict";
+const $ = (selector) => document.querySelector(selector);
+const node = (tag, content, cls) => {
+  const el = document.createElement(tag);
+  if (content != null) el.textContent = content;
+  if (cls) el.className = cls;
+  return el;
+};
+const box = (cls, ...items) => {
+  const e = node("div", null, cls);
+  e.append(...items);
+  return e;
+};
+const btn = (label, action, cls = "") => {
+  const el = node("button", label, cls);
+  el.onclick = async () => {
+    el.disabled = true;
+    try {
+      await action();
+    } catch (e) {
+      notice(e.message);
+    } finally {
+      el.disabled = false;
+    }
+  };
+  return el;
+};
+const field = (label, control) => {
+  const e = node("label", label);
+  e.append(control);
+  return e;
+};
+const input = (value = "", type = "text") => {
+  const e = node("input");
+  e.type = type;
+  e.value = value;
+  return e;
+};
+const select = (options, value) => {
+  const e = node("select");
+  for (const [v, label] of options) {
+    const o = node("option", label);
+    o.value = v;
+    e.add(o);
+  }
+  e.value = value;
+  return e;
+};
+const date = (s) => (s ? new Date(s).toLocaleString() : "Not supplied");
+const qty = (v) => (v == null ? "Unknown" : String(v));
+const tabs = [
+  "Reconciliation",
+  "Sources",
+  "Explore",
+  "Cross-reference",
+  "Exceptions",
+  "Reports",
+];
+let state,
+  active = tabs[0],
+  filter = "All",
+  search = "",
+  token = sessionStorage.getItem("omni.key") || "";
+if (location.hash) {
+  token = location.hash.slice(1);
+  history.replaceState(null, "", location.pathname);
+  sessionStorage.setItem("omni.key", token);
+}
+const notice = (s) => {
+  const msg = $("#message");
+  msg.textContent = s;
+  if ($("dialog").open) {
+    let err = $("#modal .alert");
+    if (!err) {
+      err = node("p", null, "alert");
+      $("#modal").prepend(err);
+    }
+    err.textContent = s;
+  }
+};
+async function api(path, body, download = false) {
+  const opts = {
+    headers: { Authorization: "Bearer " + token },
+    cache: "no-store",
+  };
+  if (body !== undefined) {
+    opts.method = "POST";
+    opts.headers["Content-Type"] = "application/json";
+    opts.body = JSON.stringify(body);
+  }
+  const r = await fetch("/api/" + path, opts);
+  if (!r.ok) {
+    let msg = "Request failed";
+    try {
+      msg = (await r.json()).error;
+    } catch {}
+    throw Error(msg);
+  }
+  return download ? r.blob() : r.json();
+}
+async function download(path, name) {
+  const url = URL.createObjectURL(await api(path, undefined, true));
+  const a = node("a");
+  a.href = url;
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+function grid(headers, rows) {
+  const t = node("table"),
+    h = node("tr");
+  for (const label of headers) h.append(node("th", label));
+  const head = node("thead");
+  head.append(h);
+  t.append(head);
+  const body = node("tbody");
+  for (const row of rows) {
+    const tr = node("tr");
+    for (const value of row) {
+      const td = node("td");
+      if (value instanceof Node) td.append(value);
+      else td.textContent = value ?? "Not supplied";
+      tr.append(td);
+    }
+    body.append(tr);
+  }
+  t.append(body);
+  return box("wrap", t);
+}
+function modal(...content) {
+  $("#modal").replaceChildren(...content);
+  if (!$("dialog").open) $("dialog").showModal();
+}
+$("#close").onclick = () => $("dialog").close();
+function title(name, desc, ...actions) {
+  return box(
+    "top",
+    box("", node("h1", name), node("p", desc)),
+    box("actions", ...actions),
+  );
+}
+function metric(label, value, cls = "") {
+  return box("metric " + cls, node("span", label), node("strong", value));
+}
+function panel(name, ...parts) {
+  return box("panel", node("h2", name), ...parts);
+}
+async function refresh() {
+  state = await api("workspace");
+  render();
+}
+async function navigate(tab) {
+  active = tab;
+  notice("");
+  $("#page").replaceChildren();
+  await refresh();
+}
+function render() {
+  $("#identity").textContent = state.tenant + " · " + state.user;
+  $("#edition").textContent = state.shared
+    ? "Shared workspace"
+    : "Local edition";
+  $("#crumb").textContent = "Workspace / " + active;
+  $("nav").replaceChildren(
+    ...tabs.map((t) => btn(t, () => navigate(t), active === t ? "active" : "")),
+  );
+  const content = {
+    Reconciliation: dashboard,
+    Sources: sources,
+    Explore: explore,
+    "Cross-reference": cross,
+    Exceptions: exceptions,
+    Reports: reports,
+  }[active]();
+  $("#page").replaceChildren(...content);
+}
+function evidence(items) {
+  return items.map((e) => {
+    const f = e.fields;
+    const card = box(
+      "evidence",
+      node("h3", e.source + " · " + e.table + " · " + e.location),
+      node(
+        "p",
+        Object.entries(f)
+          .filter(([, v]) => v)
+          .map(([k, v]) => k + " = " + v)
+          .join("  ·  "),
+      ),
+      node("p", "Unit calculation: " + e.conversion),
+      node(
+        "small",
+        "File modified " +
+          date(e.source_modified) +
+          " · Imported " +
+          date(e.refreshed) +
+          " · Version " +
+          e.version.slice(0, 12),
+      ),
+    );
+    if (e.alias_confirmation)
+      card.append(
+        node(
+          "p",
+          "Alias confirmed by " +
+            e.alias_confirmation.by +
+            " on " +
+            date(e.alias_confirmation.confirmed),
+        ),
+      );
+    for (const [col, formula] of Object.entries(e.formulas))
+      card.append(
+        node(
+          "p",
+          "Column " + (Number(col) + 1) + " stored formula: " + formula,
+        ),
+      );
+    if (e.original_row)
+      card.append(node("p", "Original row: " + e.original_row.join(" | ")));
+    const src = state.sources.find((s) => s.id === e.source_id);
+    if (src)
+      card.append(
+        box(
+          "",
+          btn(
+            "Open original file",
+            () =>
+              download("source/" + src.id + "/original/" + e.version, src.name),
+            "link",
+          ),
+        ),
+      );
+    return card;
+  });
+}
+async function lineDetails(r) {
+  const latest = await api("workspace");
+  const current = latest.report.lines.find(
+    (l) => l.supplier === r.supplier && l.po === r.po && l.line === r.line,
+  );
+  if (!current) {
+    state = latest;
+    render();
+    throw Error("This line is no longer available.");
+  }
+  r = current;
+  state = latest;
+  modal(
+    node("h2", r.po + " / line " + r.line + " · " + r.sku),
+    node(
+      "p",
+      qty(r.ordered) +
+        " ordered − " +
+        qty(r.received) +
+        " received = " +
+        qty(r.outstanding) +
+        " outstanding",
+    ),
+    ...evidence(r.evidence),
+  );
+}
+function lines(rows) {
+  return grid(
+    [
+      "Purchase order",
+      "SKU",
+      "Supplier",
+      "Ordered",
+      "Received",
+      "Outstanding",
+      "Status",
+      "Evidence",
+    ],
+    rows.map((r) => [
+      r.po + " / " + r.line,
+      r.sku,
+      r.supplier,
+      qty(r.ordered),
+      qty(r.received),
+      qty(r.outstanding),
+      node("span", r.status, "badge " + r.status.toLowerCase()),
+      btn("Trace", () => lineDetails(r), "link"),
+    ]),
+  );
+}
+function dashboard() {
+  const r = state.report;
+  const top = title(
+    "Purchase reconciliation",
+    "Compare supplier orders with warehouse receipts.",
+    btn("Import source", importer, "accent"),
+  );
+  if (!state.sources.length)
+    return [
+      top,
+      box(
+        "empty",
+        node("h2", "Start with three files"),
+        node(
+          "p",
+          "Import supplier orders, warehouse receipts and sales, or explore a synthetic December close.",
+        ),
+        btn(
+          "Load example workspace",
+          async () => {
+            await api("sample", {});
+            await refresh();
+          },
+          "accent",
+        ),
+      ),
+    ];
+  const selected = r.lines.filter(
+    (l) => filter === "All" || l.status === filter,
+  );
+  const chips = box(
+    "chips",
+    ...["All", "Short", "Review", "Complete", "Over"].map((v) =>
+      btn(
+        v,
+        () => {
+          filter = v;
+          render();
+        },
+        v === filter ? "active" : "",
+      ),
+    ),
+  );
+  const question = input();
+  question.placeholder = "Which purchase orders are still short?";
+  const response = box("");
+  const ask = () => {
+    const text = question.value.trim().toLowerCase();
+    const category = /short|unreceived|outstanding/.test(text)
+      ? "Short"
+      : /unknown|unresolved|exception|review/.test(text)
+        ? "Review"
+        : /complete|fully received/.test(text)
+          ? "Complete"
+          : null;
+    if (!category) {
+      response.replaceChildren(
+        node("p", "Ask about short, completed or unresolved purchase orders."),
+      );
+      return;
+    }
+    const matches = r.lines.filter((x) => x.status === category);
+    response.replaceChildren(
+      node(
+        "p",
+        matches.length +
+          " " +
+          category.toLowerCase() +
+          " line(s) in this report.",
+      ),
+      lines(matches),
+    );
+  };
+  question.onkeydown = (e) => {
+    if (e.key === "Enter") ask();
+  };
+  return [
+    top,
+    box(
+      "metrics",
+      metric(
+        "Short PO lines",
+        r.lines.filter((l) => l.status === "Short").length,
+        "primary",
+      ),
+      metric(
+        "Lines to review",
+        r.lines.filter((l) => l.status === "Review").length,
+      ),
+      metric("Connected files", state.sources.length),
+    ),
+    panel(
+      "Ask about purchases",
+      box("bar", field("Question", question), btn("Find order lines", ask)),
+      response,
+    ),
+    coveragePanel(r.receipt_coverage),
+    panel("Order lines", chips, lines(selected)),
+    panel(
+      "Sales by SKU",
+      grid(
+        ["Supplier", "SKU", "Sold", "Customer returns", "Evidence"],
+        r.sales.map((s) => [
+          s.supplier,
+          s.sku,
+          qty(s.sold),
+          qty(s.returned),
+          btn(
+            "Trace",
+            async () => {
+              const fresh = await api("workspace");
+              const current = fresh.report.sales.find(
+                (v) => v.sku === s.sku && v.supplier === s.supplier,
+              );
+              if (!current)
+                throw Error("Sales evidence is no longer available.");
+              state = fresh;
+              modal(
+                node("h2", "Sales · " + s.sku),
+                ...evidence(current.evidence),
+              );
+            },
+            "link",
+          ),
+        ]),
+      ),
+    ),
+    node(
+      "p",
+      "Coverage is limited to your visible files and selected ranges. " +
+        r.definition,
+      "foot",
+    ),
+    ...state.sources
+      .filter((s) => s.warning)
+      .map((s) => node("p", s.name + " · " + s.warning)),
+  ];
+}
+function sources() {
+  return [
+    title(
+      "Sources",
+      "Manage source versions, coverage and original files.",
+      btn("Import source", importer, "accent"),
+    ),
+    ...state.invitations.map((s) =>
+      box(
+        "card",
+        node("h2", s.name),
+        node("p", "Shared by " + s.owner),
+        btn("Include in my workspace", async () => {
+          await api("accept", { id: s.id });
+          await refresh();
+        }),
+      ),
+    ),
+    ...state.sources.map((s) => {
+      const actions = [
+        btn("Inspect records", () => browse(s)),
+        btn("Group and summarize", () => summarize(s)),
+        btn("Original file", () =>
+          download("source/" + s.id + "/original", s.name),
+        ),
+      ];
+      if (s.owner === state.user) actions.push(btn("Manage", () => manage(s)));
+      return box(
+        "card source",
+        box(
+          "bar",
+          node("h2", s.name),
+          node("span", s.config.role, "badge complete"),
+        ),
+        node(
+          "p",
+          s.config.table +
+            " · Owner " +
+            s.owner +
+            " · Imported " +
+            date(s.refreshed),
+        ),
+        node("p", s.config.coverage || "Coverage not supplied"),
+        node("small", "Version " + s.version),
+        node("p", s.warning || "Uploaded snapshot · manual refresh"),
+        box("actions", ...actions),
+      );
+    }),
+  ];
+}
+function manage(s) {
+  const user = input();
+  const actions = [];
+  if (state.shared)
+    for (const op of ["grant", "revoke"])
+      actions.push(
+        btn(
+          op === "grant" ? "Share read access" : "Revoke access",
+          async () => {
+            await api(op, { id: s.id, user: user.value });
+            notice("Access updated.");
+          },
+        ),
+      );
+  modal(
+    node("h2", s.name),
+    node(
+      "p",
+      "Reimport a file with this name to publish a new version. Deletion removes this source and its versions from the workspace.",
+    ),
+    ...(state.shared ? [field("Workspace user", user)] : []),
+    box(
+      "actions",
+      ...actions,
+      btn(
+        "Delete source",
+        async () => {
+          if (
+            !confirm(
+              "Permanently delete " + s.name + " and its stored versions?",
+            )
+          )
+            return;
+          await api("delete", { id: s.id });
+          $("dialog").close();
+          await refresh();
+        },
+        "danger",
+      ),
+    ),
+  );
+}
+async function browse(s) {
+  const full = await api("source/" + s.id);
+  const pick = select(
+    full.tables.map((t) => [t.name, t.name]),
+    s.config.table,
+  );
+  const query = input(),
+    out = box("");
+  query.placeholder = "Filter rows";
+  const show = () => {
+    const t = full.tables.find((t) => t.name === pick.value),
+      rows = t.rows.filter((r) =>
+        r.values.join(" ").toLowerCase().includes(query.value.toLowerCase()),
+      );
+    out.replaceChildren(
+      node("p", rows.length + " matching rows · displaying first 100"),
+      grid(
+        ["Location", "Original values", "Inclusion"],
+        rows
+          .slice(0, 100)
+          .map((r) => [
+            r.location,
+            r.values.join(" | "),
+            r.excluded || "Available",
+          ]),
+      ),
+    );
+  };
+  query.oninput = pick.onchange = show;
+  show();
+  modal(
+    node("h2", s.name),
+    field("Table or section", pick),
+    field("Search records", query),
+    out,
+  );
+}
+function explore() {
+  const sourceQuery = input(),
+    hits = box("");
+  const find = async () => {
+    const result = await api("search", { query: sourceQuery.value });
+    hits.replaceChildren(
+      node(
+        "p",
+        result.capped
+          ? "Showing the first 100 matches."
+          : result.hits.length + " matches.",
+      ),
+      grid(
+        ["Source", "Table or section", "Location", "Original text"],
+        result.hits.map((h) => [h.source, h.table, h.location, h.excerpt]),
+      ),
+    );
+  };
+  const q = input(search);
+  const result = box("");
+  const sort = select(
+    [
+      ["po", "Purchase order"],
+      ["sku", "SKU"],
+      ["supplier", "Supplier"],
+    ],
+    "po",
+  );
+  function show() {
+    search = q.value;
+    const rows = state.report.lines
+      .filter((l) =>
+        [l.sku, l.po, l.supplier, l.description, l.status]
+          .join(" ")
+          .toLowerCase()
+          .includes(search.toLowerCase()),
+      )
+      .sort((a, b) => a[sort.value].localeCompare(b[sort.value]));
+    result.replaceChildren(lines(rows));
+  }
+  q.oninput = sort.onchange = show;
+  show();
+  return [
+    title(
+      "Explore",
+      "Search order lines or inspect the original rows in any source.",
+    ),
+    panel(
+      "Order search",
+      box("grid", field("Search", q), field("Sort by", sort)),
+      result,
+      btn("Save this search", async () => {
+        const name = prompt("Name this view");
+        if (name) {
+          await api("view", { name, criteria: q.value });
+          await refresh();
+        }
+      }),
+    ),
+    panel(
+      "Saved searches",
+      box(
+        "actions",
+        ...state.views.map((v) =>
+          btn(v.name, () => {
+            q.value = v.criteria;
+            show();
+          }),
+        ),
+      ),
+    ),
+    panel(
+      "Original records",
+      field("Search across documents and tables", sourceQuery),
+      btn("Search all sources", find),
+      hits,
+      box("actions", ...state.sources.map((s) => btn(s.name, () => browse(s)))),
+    ),
+  ];
+}
+function cross() {
+  const mapped = state.report.lines.flatMap((l) =>
+    l.evidence.filter((e) => e.alias_confirmation),
+  );
+  return [
+    title(
+      "Cross-reference",
+      "Receipts match on supplier, PO, line and confirmed SKU.",
+    ),
+    panel(
+      "Confirmed aliases",
+      mapped.length
+        ? grid(
+            ["Supplier", "Source SKU", "Approved SKU", "Proof"],
+            mapped.map((e) => [
+              e.fields.supplier,
+              e.fields.sku,
+              e.alias_confirmation.sku,
+              btn(
+                "Inspect",
+                () =>
+                  modal(node("h2", "Confirmation evidence"), ...evidence([e])),
+                "link",
+              ),
+            ]),
+          )
+        : node("p", "No active alias confirmations."),
+    ),
+    btn("Review proposed matches", () => navigate("Exceptions")),
+  ];
+}
+function exceptions() {
+  const list = state.report.issues;
+  return [
+    title(
+      "Review exceptions",
+      list.length + " evidence items require attention or were excluded.",
+    ),
+    ...list.map((i) =>
+      box(
+        "card",
+        node("h2", i.reason),
+        node(
+          "p",
+          i.evidence[0].source +
+            " · " +
+            i.evidence[0].location +
+            " · SKU " +
+            i.evidence[0].fields.sku,
+        ),
+        box(
+          "actions",
+          btn("View evidence", () =>
+            modal(node("h2", i.reason), ...evidence(i.evidence)),
+          ),
+          ...(i.alias
+            ? [
+                btn("Preview alias correction", async () => {
+                  const after = await api("alias-preview", i);
+                  modal(
+                    node("h2", i.alias + " → " + i.sku),
+                    node(
+                      "p",
+                      "For supplier " +
+                        i.supplier +
+                        ". Confirm the product identity against the source notes.",
+                    ),
+                    lines(
+                      after.lines.filter(
+                        (l) => l.supplier === i.supplier && l.sku === i.sku,
+                      ),
+                    ),
+                    ...evidence(i.evidence),
+                    btn(
+                      "Confirm supplier alias",
+                      async () => {
+                        await api("alias-confirm", i);
+                        $("dialog").close();
+                        await refresh();
+                      },
+                      "accent",
+                    ),
+                  );
+                }),
+              ]
+            : []),
+        ),
+      ),
+    ),
+  ];
+}
+async function summarize(s) {
+  const src = await api("source/" + s.id);
+  const t = src.tables.find((t) => t.name === s.config.table);
+  const options = [
+    ["", "None"],
+    ...t.rows[s.config.header].values.map((v, i) => [String(i), v]),
+  ];
+  const group = select(options, "0"),
+    column = select(options, ""),
+    measure = select(options, ""),
+    query = input(),
+    out = box("");
+  const idx = (el) => (el.value === "" ? null : Number(el.value));
+  const run = async () => {
+    const rows = await api("pivot", {
+      id: s.id,
+      group: idx(group),
+      column: idx(column),
+      measure: idx(measure),
+      query: query.value,
+    });
+    out.replaceChildren(
+      grid(
+        ["Group", "Column group", "Rows", "Sum", "Evidence"],
+        rows.map((r) => [
+          r.group,
+          r.column,
+          r.count,
+          measure.value === "" ? "—" : qty(r.total),
+          r.locations.join(", "),
+        ]),
+      ),
+    );
+  };
+  modal(
+    node("h2", "Summarize " + s.name),
+    node(
+      "p",
+      "Uses the selected range and excludes flagged rows. Non-numeric or missing values make the group sum unknown.",
+    ),
+    box(
+      "grid",
+      field("Group by", group),
+      field("Column group", column),
+      field("Sum field", measure),
+      field("Filter rows containing", query),
+    ),
+    btn("Calculate", run, "accent"),
+    out,
+  );
+  await run();
+}
+async function historyView() {
+  const history = await api("history");
+  const latest = await api("workspace");
+  const key = (r) => JSON.stringify([r.supplier, r.po, r.line]);
+  const current = new Map(latest.report.lines.map((r) => [key(r), r]));
+  modal(
+    node("h2", "Compare saved reports"),
+    node("p", "The five most recent snapshots are retained per user."),
+    ...history.map((h) => {
+      const prior = new Map(h.lines.map((r) => [key(r), r]));
+      const keys = new Set([...prior.keys(), ...current.keys()]);
+      return panel(
+        date(h.saved),
+        node(
+          "p",
+          h.receipt_coverage?.expected
+            ? "Saved scope: " +
+                h.receipt_coverage.expected.start +
+                " through " +
+                h.receipt_coverage.expected.end +
+                " · " +
+                h.receipt_coverage.expected.warehouses.join(", ")
+            : "Saved with file-level coverage",
+        ),
+        grid(
+          ["Supplier / PO / line", "Saved outstanding", "Current outstanding"],
+          Array.from(keys, (k) => [
+            JSON.parse(k).join(" / "),
+            prior.has(k) ? qty(prior.get(k).outstanding) : "Not supplied",
+            current.has(k) ? qty(current.get(k).outstanding) : "Not supplied",
+          ]),
+        ),
+      );
+    }),
+    ...(history.length ? [] : [node("p", "No accessible snapshots yet.")]),
+  );
+}
+function scopeFields(existing) {
+  const start = input(existing?.start || "", "date"),
+    end = input(existing?.end || "", "date");
+  const names = input(existing?.warehouses.join(", ") || "");
+  return {
+    element: box(
+      "grid",
+      field("Start date", start),
+      field("End date", end),
+      field("Warehouses (comma-separated)", names),
+    ),
+    read: () => ({
+      start: start.value,
+      end: end.value,
+      warehouses: names.value
+        .split(",")
+        .map((w) => w.trim())
+        .filter(Boolean),
+    }),
+    entered: () => Boolean(start.value || end.value || names.value.trim()),
+  };
+}
+function coveragePanel(info) {
+  if (!info) return node("p","Restart Omni to enable warehouse coverage checks.");
+  const edit = btn(
+    info.expected ? "Edit close scope" : "Set close scope",
+    () => {
+      const fields = scopeFields(info.expected);
+      modal(
+        node("h2", "Purchasing close scope"),
+        node(
+          "p",
+          "Enter the expected receipt period and all warehouses for the orders in this workspace.",
+        ),
+        fields.element,
+        btn(
+          "Save close scope",
+          async () => {
+            await api("close-scope", fields.read());
+            $("dialog").close();
+            await refresh();
+          },
+          "accent",
+        ),
+      );
+    },
+  );
+  if (!info.expected)
+    return panel(
+      "Receipt coverage",
+      node(
+        "p",
+        info.mode === "scope required"
+          ? "Set the expected close scope to evaluate warehouse exports."
+          : "Using the completeness declarations on receipt files.",
+      ),
+      edit,
+    );
+  const p = info.expected;
+  return panel(
+    "Receipt coverage",
+    node(
+      "p",
+      p.start +
+        " through " +
+        p.end +
+        " · " +
+        info.covered.length +
+        " of " +
+        p.warehouses.length +
+        " warehouses covered",
+    ),
+    node("p", "Covered: " + (info.covered.join(", ") || "None")),
+    node("p", "Missing: " + (info.missing.join(", ") || "None")),
+    ...info.problems.map((x) => node("p", x.source + " · " + x.reason)),
+    edit,
+  );
+}
+function reports() {
+  const r = state.report;
+  return [
+    title(
+      "Reports and evidence",
+      "Export the current reconciliation with its calculation, provenance and coverage.",
+      btn("Export evidence JSON", () =>
+        download("export", "omni-reconciliation.json"),
+      ),
+      btn(
+        "Export workbook",
+        () => download("workbook", "omni-reconciliation.xlsx"),
+        "accent",
+      ),
+    ),
+    panel(
+      "Purchasing reconciliation",
+      coveragePanel(r.receipt_coverage),
+      box(
+        "actions",
+        btn("Save snapshot", async () => {
+          await api("snapshot", {});
+          notice("Report snapshot saved.");
+        }),
+        btn("Compare snapshots", historyView),
+      ),
+      node("p", r.definition),
+      node(
+        "small",
+        "Rule version " + r.version + " · Generated " + date(r.generated),
+      ),
+    ),
+    panel(
+      "SKU reconciliation",
+      grid(
+        [
+          "Supplier",
+          "SKU",
+          "Ordered",
+          "Received",
+          "Sold",
+          "Customer returns",
+          "Outstanding",
+        ],
+        r.by_sku.map((s) => [
+          s.supplier,
+          s.sku,
+          ...["ordered", "received", "sold", "returned", "outstanding"].map(
+            (k) =>
+              s[k] === null &&
+              (k === "sold" || k === "returned") &&
+              !r.sales.some((a) => a.supplier === s.supplier && a.sku === s.sku)
+                ? "Not supplied"
+                : qty(s[k]),
+          ),
+        ]),
+      ),
+    ),
+    panel(
+      "Source coverage",
+      grid(
+        ["Source", "Selected table", "Coverage", "Imported"],
+        state.sources.map((s) => [
+          s.name,
+          s.config.table,
+          s.config.coverage || "Not supplied",
+          date(s.refreshed),
+        ]),
+      ),
+    ),
+  ];
+}
+function importer() {
+  const file = input("", "file");
+  file.accept = ".csv,.tsv,.xlsx,.docx,.pdf";
+  const next = btn(
+    "Preview file",
+    async () => {
+      const selected = file.files[0];
+      if (!selected || selected.size > 5 * 1024 * 1024)
+        throw Error("Select a file up to 5 MiB.");
+      const data = await new Promise((res, rej) => {
+        const reader = new FileReader();
+        reader.onload = () => res(reader.result.split(",")[1]);
+        reader.onerror = () => rej(Error("File read failed"));
+        reader.readAsDataURL(selected);
+      });
+      const source = {
+        name: selected.name,
+        data,
+        modified: new Date(selected.lastModified).toISOString(),
+      };
+      mapping(source, await api("preview", source));
+    },
+    "accent",
+  );
+  modal(
+    node("h2", "Import source"),
+    node(
+      "p",
+      "CSV, TSV, XLSX, DOCX or text PDF · up to 5 MiB. For AWS Quick, download the authorized visual or document first. PDF pages are searchable evidence.",
+    ),
+    field("Choose a file", file),
+    next,
+  );
+}
+function mapping(source, preview) {
+  const tables = preview.tables.filter((t) => t.count && !t.hidden);
+  if (!tables.length) throw Error("No visible tables.");
+  const tp = select(
+    tables.map((t) => [t.name, t.name]),
+    tables[0].name,
+  );
+  const role = select(
+    Object.keys(preview.required).map((k) => [k, k]),
+    "reference",
+  );
+  const header = input("1", "number"),
+    end = input(String(tables[0].count), "number"),
+    coverage = input(),
+    complete = input("", "checkbox"),
+    area = box(""),
+    sample = box("");
+  const receiptScope = scopeFields(null);
+  const receiptPanel = box(
+    "",
+    node("h3", "Receipt export coverage"),
+    node(
+      "p",
+      "Fill in these fields only when the export includes all receipts for the listed warehouses over the full date range.",
+    ),
+    receiptScope.element,
+    field(
+      "For an unscoped close, this file covers every expected warehouse and date",
+      complete,
+    ),
+  );
+  let controls = {};
+  const table = () => tables.find((t) => t.name === tp.value);
+  const refreshMap = () => {
+    const t = table(),
+      h = t.rows[Number(header.value) - 1];
+    receiptPanel.hidden = role.value !== "receipts";
+    controls = {};
+    area.replaceChildren();
+    if (!h) return;
+    for (const f of role.value === "reference" ? [] : preview.fields) {
+      const opts = [
+        ["", "Unmapped"],
+        ...h.values.map((v, i) => [String(i), v || "Column " + (i + 1)]),
+      ];
+      const idx = h.values.findIndex((v) => v.toLowerCase().trim() === f);
+      const c = select(opts, idx < 0 ? "" : String(idx));
+      controls[f] = c;
+      area.append(
+        field(f + (preview.required[role.value].includes(f) ? " *" : ""), c),
+      );
+    }
+    const rows = t.rows.slice(Number(header.value), Number(header.value) + 4);
+    sample.replaceChildren(
+      node("p", "Preview · " + t.count + " populated rows"),
+      grid(
+        ["Location", ...h.values],
+        rows.map((r) => [r.location, ...r.values]),
+      ),
+    );
+  };
+  tp.onchange = () => {
+    header.value = "1";
+    end.value = table().count;
+    refreshMap();
+  };
+  role.onchange = header.onchange = refreshMap;
+  refreshMap();
+  modal(
+    node("h2", "Map " + source.name),
+    node(
+      "p",
+      preview.base
+        ? "This import will replace your active version of this filename."
+        : "Choose a table and confirm the record identifiers.",
+    ),
+    box(
+      "grid",
+      field("Table", tp),
+      field("Record type", role),
+      field("Header (populated row index, first 50)", header),
+      field("Final populated row index", end),
+    ),
+    sample,
+    node(
+      "p",
+      "For receipts and sales, map event to a stable, supplier-unique transaction LINE identifier. Hidden rows and labeled subtotals are excluded.",
+    ),
+    box("grid", area),
+    field("Reporting period, warehouses and export filters", coverage),
+    receiptPanel,
+    btn(
+      "Publish source",
+      async () => {
+        const columns = {};
+        for (const [f, c] of Object.entries(controls))
+          if (c.value !== "") columns[f] = Number(c.value);
+        await api("import", {
+          ...source,
+          base: preview.base,
+          config: {
+            table: tp.value,
+            role: role.value,
+            header: Number(header.value) - 1,
+            end: Number(end.value),
+            columns,
+            coverage: coverage.value,
+            complete:
+              role.value === "receipts" &&
+              !receiptScope.entered() &&
+              complete.checked,
+            ...(role.value === "receipts" && receiptScope.entered()
+              ? { receipt_scope: receiptScope.read() }
+              : {}),
+            modified: source.modified,
+          },
+        });
+        $("dialog").close();
+        active = "Sources";
+        await refresh();
+      },
+      "accent",
+    ),
+  );
+  area.className = "grid";
+}
+async function start() {
+  try {
+    await refresh();
+  } catch (e) {
+    const key = input("", "password");
+    $("#page").replaceChildren(
+      title("Open your workspace", "Enter your provisioned workspace key."),
+      field("Workspace key", key),
+      btn(
+        "Open workspace",
+        async () => {
+          token = key.value;
+          await refresh();
+          sessionStorage.setItem("omni.key", token);
+          notice("");
+        },
+        "accent",
+      ),
+    );
+    if (token) notice(e.message);
+  }
+}
+start();

@@ -1,0 +1,4 @@
+supplier,po,line,sku,quantity,unit,pack,description
+Northline Supply,PO-1048,10,00042,10,case,12,Canvas tote
+Northline Supply,PO-1048,20,00057,4,case,,Ceramic mug
+Northline Supply,PO-1048,30,00104,30,each,,Gift carton

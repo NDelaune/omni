@@ -1,0 +1,5 @@
+defusedxml==0.7.1
+openpyxl==3.1.5
+et-xmlfile==2.0.0
+pypdf==7.3.0
+waitress==3.0.2

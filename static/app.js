@@ -621,6 +621,29 @@ function explore() {
       ),
     ),
     panel(
+      "Saved analyses",
+      node("p", "Rerun a saved summary on the latest version of its source."),
+      state.analyses?.length
+        ? grid(
+            ["Analysis", "Source", "Actions"],
+            state.analyses.map((analysis) => [
+              analysis.name,
+              analysis.source,
+              box(
+                "actions",
+                btn("Run " + analysis.name, () => runSavedAnalysis(analysis.name)),
+                btn("Delete " + analysis.name, async () => {
+                  if (!confirm("Delete saved analysis “" + analysis.name + "”?")) return;
+                  await api("analysis-delete", { name: analysis.name });
+                  await refresh();
+                  notice("Saved analysis deleted.");
+                }),
+              ),
+            ]),
+          )
+        : node("p", "Save one from Sources → Group and summarize."),
+    ),
+    panel(
       "Original records",
       field("Search across documents and tables", sourceQuery),
       btn("Search all sources", find),
@@ -720,6 +743,29 @@ function exceptions() {
     ),
   ];
 }
+function summaryTable(rows, hasMeasure) {
+  return grid(
+    ["Group", "Column group", "Rows", "Sum", "Evidence"],
+    rows.map((r) => [
+      r.group, r.column, r.count, hasMeasure ? qty(r.total) : "—",
+      r.locations.join(", "),
+    ]),
+  );
+}
+async function runSavedAnalysis(name) {
+  const result = await api("analysis-run", { name });
+  modal(
+    node("h2", name),
+    node("p", result.source + " · " + result.table),
+    node("p", "Source revision: " + result.version),
+    node("p", "Group: " + (result.labels.group ?? "None") +
+      " · Column group: " + (result.labels.column ?? "None") +
+      " · Sum: " + (result.labels.measure ?? "None")),
+    node("p", "Filter: " + (result.settings.query || "None")),
+    summaryTable(result.rows, result.settings.measure !== null),
+    btn("Rerun latest revision", () => runSavedAnalysis(name)),
+  );
+}
 async function summarize(s) {
   const src = await api("source/" + s.id);
   const t = src.tables.find((t) => t.name === s.config.table);
@@ -733,26 +779,20 @@ async function summarize(s) {
     query = input(),
     out = box("");
   const idx = (el) => (el.value === "" ? null : Number(el.value));
+  query.maxLength = 200;
+  const name = input();
+  name.maxLength = 80;
+  const settings = () => ({
+    id: s.id,
+    group: idx(group),
+    column: idx(column),
+    measure: idx(measure),
+    query: query.value,
+  });
   const run = async () => {
-    const rows = await api("pivot", {
-      id: s.id,
-      group: idx(group),
-      column: idx(column),
-      measure: idx(measure),
-      query: query.value,
-    });
-    out.replaceChildren(
-      grid(
-        ["Group", "Column group", "Rows", "Sum", "Evidence"],
-        rows.map((r) => [
-          r.group,
-          r.column,
-          r.count,
-          measure.value === "" ? "—" : qty(r.total),
-          r.locations.join(", "),
-        ]),
-      ),
-    );
+    const request = settings();
+    const rows = await api("pivot", request);
+    out.replaceChildren(summaryTable(rows, request.measure !== null));
   };
   modal(
     node("h2", "Summarize " + s.name),
@@ -768,6 +808,13 @@ async function summarize(s) {
       field("Filter rows containing", query),
     ),
     btn("Calculate", run, "accent"),
+    field("Name to save this analysis", name),
+    btn("Save analysis", async () => {
+      await api("analysis-save", { ...settings(), name: name.value, version: s.version });
+      $("dialog").close();
+      await navigate("Explore");
+      notice("Analysis saved. Results are calculated again when you run it.");
+    }),
     out,
   );
   await run();
@@ -980,7 +1027,7 @@ function reports() {
 }
 function importer() {
   const file = input("", "file");
-  file.accept = ".csv,.tsv,.xlsx,.docx,.pdf";
+  file.accept = ".csv,.tsv,.xlsx,.docx,.pdf,.json,.xml";
   const next = btn(
     "Preview file",
     async () => {

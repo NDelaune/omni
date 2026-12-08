@@ -3,7 +3,7 @@ import json
 import secrets
 import sqlite3
 from contextlib import closing
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 from engine import report, validate
 
@@ -24,11 +24,13 @@ def initialize(path):
         db.executescript("""
         PRAGMA journal_mode=WAL;
         CREATE TABLE IF NOT EXISTS accounts(tenant TEXT,user TEXT,token TEXT UNIQUE,PRIMARY KEY(tenant,user));
+        CREATE TABLE IF NOT EXISTS account_key_state(tenant TEXT,user TEXT,expires_at TEXT,revoked_at TEXT,PRIMARY KEY(tenant,user),FOREIGN KEY(tenant,user) REFERENCES accounts(tenant,user) ON DELETE CASCADE);
         CREATE TABLE IF NOT EXISTS sources(id INTEGER PRIMARY KEY AUTOINCREMENT,tenant TEXT,owner TEXT,name TEXT,head TEXT,warning TEXT DEFAULT '',UNIQUE(tenant,owner,name));
         CREATE TABLE IF NOT EXISTS revisions(source INTEGER REFERENCES sources ON DELETE CASCADE,version TEXT,refreshed TEXT,config TEXT,tables TEXT,original BLOB,PRIMARY KEY(source,version));
         CREATE TABLE IF NOT EXISTS grants(source INTEGER REFERENCES sources ON DELETE CASCADE,user TEXT,accepted INTEGER DEFAULT 0,PRIMARY KEY(source,user));
         CREATE TABLE IF NOT EXISTS rules(tenant TEXT,user TEXT,supplier TEXT,alias TEXT,sku TEXT,proof TEXT,confirmed TEXT,PRIMARY KEY(tenant,user,supplier,alias));
         CREATE TABLE IF NOT EXISTS views(tenant TEXT,user TEXT,name TEXT,criteria TEXT,PRIMARY KEY(tenant,user,name));
+        CREATE TABLE IF NOT EXISTS analysis_definitions(tenant TEXT,user TEXT,name TEXT,source INTEGER NOT NULL REFERENCES sources ON DELETE CASCADE,layout TEXT NOT NULL,settings TEXT NOT NULL,PRIMARY KEY(tenant,user,name));
         CREATE TABLE IF NOT EXISTS close_scopes(tenant TEXT,user TEXT,scope TEXT,PRIMARY KEY(tenant,user));
         CREATE TABLE IF NOT EXISTS audit(tenant TEXT,user TEXT,action TEXT,source INTEGER,at TEXT);
         CREATE TABLE IF NOT EXISTS snapshots(id INTEGER PRIMARY KEY AUTOINCREMENT,tenant TEXT,user TEXT,saved TEXT,report TEXT);
@@ -37,13 +39,51 @@ def initialize(path):
         """)
 
 
-def issue(db, tenant, user):
+def issue(db, tenant, user, *, ttl_days=None):
+    if ttl_days is not None and (type(ttl_days) is not int or not 1 <= ttl_days <= 365):
+        raise ValueError("Key lifetime must be between 1 and 365 days.")
     token = secrets.token_urlsafe(32)
+    expires = (datetime.now(UTC) + timedelta(days=ttl_days)).isoformat(
+        timespec="seconds"
+    ) if ttl_days is not None else None
     db.execute(
         "INSERT INTO accounts VALUES(?,?,?) ON CONFLICT(tenant,user) DO UPDATE SET token=excluded.token",
         (tenant, user, digest(token.encode())),
     )
+    db.execute(
+        """INSERT INTO account_key_state(tenant,user,expires_at,revoked_at)
+        VALUES (?,?,?,NULL) ON CONFLICT(tenant,user) DO UPDATE SET
+        expires_at=excluded.expires_at,revoked_at=NULL""",
+        (tenant, user, expires),
+    )
+    audit(db, (tenant, user), "key-issued")
     return token
+
+
+def revoke_key(db, tenant, user):
+    exists = db.execute(
+        "SELECT 1 FROM accounts WHERE tenant=? AND user=?", (tenant, user)
+    ).fetchone()
+    if not exists:
+        return False
+    db.execute(
+        """INSERT INTO account_key_state(tenant,user,expires_at,revoked_at)
+        VALUES (?,?,NULL,?) ON CONFLICT(tenant,user) DO UPDATE SET
+        revoked_at=excluded.revoked_at""",
+        (tenant, user, now()),
+    )
+    audit(db, (tenant, user), "key-revoked")
+    return True
+
+
+def authenticate(db, token):
+    return db.execute(
+        """SELECT a.tenant,a.user FROM accounts a
+           LEFT JOIN account_key_state k ON k.tenant=a.tenant AND k.user=a.user
+           WHERE a.token=? AND k.revoked_at IS NULL
+           AND (k.expires_at IS NULL OR k.expires_at > ?)""",
+        (digest(token.encode()), now()),
+    ).fetchone()
 
 
 def digest(b):
@@ -72,6 +112,60 @@ def sources(db, who):
         }
         for r in visible(db, who)
     ]
+
+
+
+def analysis_definitions(db, who):
+    return [
+        dict(row)
+        for row in db.execute(
+            """SELECT a.name, a.source AS source_id, s.name AS source
+            FROM analysis_definitions a JOIN sources s ON s.id=a.source
+            WHERE a.tenant=? AND a.user=? AND s.tenant=a.tenant AND
+            (s.owner=a.user OR EXISTS (SELECT 1 FROM grants g
+            WHERE g.source=s.id AND g.user=a.user AND g.accepted=1))
+            ORDER BY a.name""",
+            who,
+        )
+    ]
+
+
+def save_analysis_definition(db, who, name, source, layout, settings):
+    if db.execute(
+        "SELECT 1 FROM analysis_definitions WHERE tenant=? AND user=? AND name=?",
+        (*who, name),
+    ).fetchone():
+        raise ValueError("An analysis already uses that name. Choose a different name.")
+    if db.execute(
+        "SELECT COUNT(*) FROM analysis_definitions WHERE tenant=? AND user=?", who
+    ).fetchone()[0] >= 40:
+        raise ValueError("Saved analysis limit reached (40 per user).")
+    db.execute(
+        """INSERT INTO analysis_definitions(tenant,user,name,source,layout,settings)
+        VALUES(?,?,?,?,?,?)""",
+        (*who, name, source, layout, json.dumps(settings)),
+    )
+    audit(db, who, "save-analysis", source)
+
+
+def get_analysis_definition(db, who, name):
+    definition = db.execute(
+        """SELECT source,layout,settings FROM analysis_definitions
+        WHERE tenant=? AND user=? AND name=?""",
+        (*who, name),
+    ).fetchone()
+    if definition is None:
+        raise LookupError()
+    return definition
+
+
+def delete_analysis_definition(db, who, name):
+    definition = get_analysis_definition(db, who, name)
+    db.execute(
+        "DELETE FROM analysis_definitions WHERE tenant=? AND user=? AND name=?",
+        (*who, name),
+    )
+    audit(db, who, "delete-analysis", definition["source"])
 
 
 def audit(db, who, action, source=None):

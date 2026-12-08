@@ -124,6 +124,95 @@ def document(archive):
     return tables
 
 
+def record_table(records):
+    """Produce one flat table. Preserve record locations and first-seen key order."""
+    fields, canonical, rows = [], {}, []
+    for n, record in enumerate(records, 1):
+        if n >= MAX_ROWS:
+            raise ValueError("File exceeds the row limit.")
+        if not isinstance(record, dict) or not record or not any(record.values()):
+            raise ValueError("Structured records must be nonempty objects with scalar values.")
+        for key in record:
+            folded = key.strip().casefold()
+            if not folded or len(key) > 128:
+                raise ValueError("Structured records need field names of 1 to 128 characters.")
+            if folded in canonical and canonical[folded] != key:
+                raise ValueError("Structured records contain ambiguous field names.")
+            if folded not in canonical:
+                fields.append(key)
+                canonical[folded] = key
+                if len(fields) > MAX_COLS:
+                    raise ValueError("Table exceeds the supported dimensions.")
+        if len(fields) * (n + 1) > MAX_CELLS:
+            raise ValueError("File exceeds the cell limit.")
+        rows.append(record)
+    if not rows:
+        raise ValueError("No readable records.")
+    result = table("Records", [
+        (f"Record {n}", [row.get(key, "") for key in fields], {}, "")
+        for n, row in enumerate(rows, 1)
+    ])
+    result["rows"].insert(0, {
+        "location": "Header", "values": fields, "formulas": {}, "excluded": "",
+    })
+    return result
+
+
+def scalar_json_records(data):
+    def pairs(items):
+        result = {}
+        for key, value in items:
+            if key in result:
+                raise ValueError("Structured records contain a duplicate field.")
+            result[key] = value
+        return result
+
+    def nonfinite(_):
+        raise ValueError("Structured records do not support non-finite numbers.")
+
+    try:
+        # Use the exact numeric text, never an intermediate binary float.
+        raw = json.loads(data.decode("utf-8-sig"), object_pairs_hook=pairs,
+                         parse_int=str, parse_float=str, parse_constant=nonfinite)
+    except RecursionError as exc:
+        raise ValueError("Structured records do not support nested values.") from exc
+    if not isinstance(raw, list):
+        raise ValueError("Structured records require a JSON array of flat objects.")
+    for obj in raw:
+        if not isinstance(obj, dict):
+            raise ValueError("Structured records require a JSON array of flat objects.")
+        result = {}
+        for key, value in obj.items():
+            if value is None:
+                result[key] = ""
+            elif isinstance(value, bool):
+                result[key] = "true" if value else "false"
+            elif isinstance(value, str):
+                result[key] = value
+            else:
+                raise ValueError("Structured records do not support nested values.")
+        yield result
+
+
+def scalar_xml_records(data):
+    root = fromstring(data, forbid_dtd=True)
+    if root.tag != "records" or root.attrib or (root.text or "").strip():
+        raise ValueError("Structured records require an XML records root with no attributes.")
+    for entry in root:
+        if (entry.tag != "record" or entry.attrib or (entry.text or "").strip()
+                or (entry.tail or "").strip()):
+            raise ValueError("Structured records require flat XML record elements.")
+        result = {}
+        for field in entry:
+            if (not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_.-]*", field.tag)
+                    or len(field) or field.attrib or (field.tail or "").strip()):
+                raise ValueError("Structured records require plain scalar XML fields.")
+            if field.tag in result:
+                raise ValueError("Structured records contain a duplicate field.")
+            result[field.tag] = field.text or ""
+        yield result
+
+
 def extract(name, data):
     if not 0 < len(data) <= MAX_FILE:
         raise ValueError("Select a nonempty file up to 5 MiB.")
@@ -139,6 +228,9 @@ def extract(name, data):
                 raise ValueError("File exceeds the row limit.")
             rows.append((f"Row {reader.line_num}", vals, {}, ""))
         result = [table("Records", rows)]
+    elif ext in (".json", ".xml"):
+        records = scalar_json_records(data) if ext == ".json" else scalar_xml_records(data)
+        result = [record_table(records)]
     elif ext in (".xlsx", ".docx"):
         with zipfile.ZipFile(io.BytesIO(data)) as archive:
             parts = archive.infolist()
@@ -170,7 +262,7 @@ def extract(name, data):
             )
         result = [table("Pages", rows)]
     else:
-        raise ValueError("Supported files are CSV, TSV, XLSX, DOCX and text PDF.")
+        raise ValueError("Supported files are CSV, TSV, JSON, XML, XLSX, DOCX and text PDF.")
     if not any(t["rows"] for t in result):
         raise ValueError("No readable records.")
     if sum(len(r["values"]) for t in result for r in t["rows"]) > MAX_CELLS:
@@ -216,6 +308,7 @@ if __name__ == "__main__":
                     "A cell ",
                     "Workbook ",
                     "Selected ",
+                    "Structured ",
                     "File exceeds",
                     "Expanded ",
                     "Encrypted ",

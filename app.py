@@ -30,6 +30,45 @@ SAMPLES = {
 SLOTS = threading.BoundedSemaphore(2)
 
 
+
+def analysis_name(value):
+    if not isinstance(value, str) or not 1 <= len(value.strip()) <= 80:
+        raise ValueError("Enter an analysis name of 1 to 80 characters.")
+    if not value.strip().isprintable():
+        raise ValueError("An analysis name cannot contain control characters.")
+    return value.strip()
+
+
+def analysis_source(db, who, sid):
+    if type(sid) is not int or not 1 <= sid < 2**63:
+        raise ValueError("Select a source.")
+    allowed = store.visible(db, who, sid)
+    if not allowed:
+        raise PermissionError()
+    source = allowed[0]
+    cfg = json.loads(source["config"])
+    table = next(t for t in json.loads(source["tables"]) if t["name"] == cfg["table"])
+    return source, cfg, table
+
+
+def analysis_layout(cfg, table):
+    header = table["rows"][cfg["header"]]["values"]
+    return store.digest(json.dumps([table["name"], cfg["header"], header]).encode())
+
+
+def analysis_settings(body, cfg, table):
+    keys = ("group", "column", "measure")
+    settings = {key: body[key] for key in keys}
+    width = len(table["rows"][cfg["header"]]["values"])
+    if any(i is not None and (type(i) is not int or not 0 <= i < width)
+           for i in settings.values()):
+        raise ValueError("Select an available grouping or measure column.")
+    query = body.get("query", "")
+    if not isinstance(query, str) or len(query) > 200:
+        raise ValueError("Analysis filters are limited to 200 characters.")
+    return {**settings, "query": query}
+
+
 def parse(name, data, isolated=False):
     if not 0 < len(data) <= MAX_FILE:
         raise ValueError("Select a file between 1 byte and 5 MiB.")
@@ -144,10 +183,7 @@ class Application:
             else:
                 with contextlib.closing(store.connect(self.path)) as db, db:
                     token = e.get("HTTP_AUTHORIZATION", "").removeprefix("Bearer ")
-                    user = db.execute(
-                        "SELECT tenant,user FROM accounts WHERE token=?",
-                        (store.digest(token.encode()),),
-                    ).fetchone()
+                    user = store.authenticate(db, token)
                     if not user:
                         raise PermissionError()
                     who = tuple(user)
@@ -274,6 +310,7 @@ class Application:
                 "invitations": invitations,
                 "sources": [{k: v for k, v in s.items() if k != "tables"} for s in ss],
                 "report": store.current_report(db, who, ss),
+                "analyses": store.analysis_definitions(db, who),
                 "views": [
                     dict(r)
                     for r in db.execute(
@@ -394,6 +431,41 @@ class Application:
                             if len(hits) == 100:
                                 return {"hits": hits, "capped": True}
             return {"hits": hits, "capped": False}
+        if method == "POST" and path == "/api/analysis-save":
+            name = analysis_name(b["name"])
+            source, cfg, table = analysis_source(db, who, b["id"])
+            if source["head"] != b["version"]:
+                raise ValueError("The source changed. Reopen it before saving an analysis.")
+            settings = analysis_settings(b, cfg, table)
+            store.save_analysis_definition(
+                db, who, name, source["id"], analysis_layout(cfg, table), settings
+            )
+            return {"name": name}
+        if method == "POST" and path == "/api/analysis-run":
+            name = analysis_name(b["name"])
+            definition = store.get_analysis_definition(db, who, name)
+            source, cfg, table = analysis_source(db, who, definition["source"])
+            if source["warning"]:
+                raise ValueError("The source refresh failed. Verify or refresh it before rerunning.")
+            if analysis_layout(cfg, table) != definition["layout"]:
+                raise ValueError("The source layout changed. Review its columns and save a new analysis.")
+            settings = analysis_settings(json.loads(definition["settings"]), cfg, table)
+            return {
+                "name": name,
+                "source": source["name"],
+                "version": source["head"],
+                "table": table["name"],
+                "settings": settings,
+                "labels": {
+                    k: table["rows"][cfg["header"]]["values"][settings[k]]
+                    if settings[k] is not None else None
+                    for k in ("group", "column", "measure")
+                },
+                "rows": pivot(table, cfg, **settings),
+            }
+        if method == "POST" and path == "/api/analysis-delete":
+            store.delete_analysis_definition(db, who, analysis_name(b["name"]))
+            return {"ok": True}
         if method == "POST" and path == "/api/pivot":
             allowed = store.visible(db, who, b["id"])
             if not allowed:
@@ -496,7 +568,10 @@ def main():
     p.add_argument(
         "--shared-origin", help="Public HTTPS origin behind a TLS reverse proxy"
     )
-    p.add_argument("--issue-key", nargs=2, metavar=("COMPANY", "USER"))
+    keys = p.add_mutually_exclusive_group()
+    keys.add_argument("--issue-key", nargs=2, metavar=("COMPANY", "USER"))
+    keys.add_argument("--revoke-key", nargs=2, metavar=("COMPANY", "USER"))
+    p.add_argument("--key-ttl-days", type=int, help="New key lifetime (1–365 days; shared default 30).")
     p.add_argument("--no-browser", action="store_true")
     p.add_argument(
         "--serve-only",
@@ -504,6 +579,10 @@ def main():
         help="Keep existing keys and start without a browser",
     )
     args = p.parse_args()
+    if args.key_ttl_days is not None and (
+        not args.issue_key or not 1 <= args.key_ttl_days <= 365
+    ):
+        p.error("--key-ttl-days requires --issue-key and a value from 1 to 365")
     os.umask(0o077)
     args.db.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     origin = args.shared_origin or f"http://127.0.0.1:{args.port}"
@@ -516,8 +595,15 @@ def main():
         p.error("Use a public HTTPS origin without a path.")
     app = Application(args.db, origin, bool(args.shared_origin))
     if args.issue_key:
+        ttl = args.key_ttl_days if args.key_ttl_days is not None else (30 if args.shared_origin else None)
         with contextlib.closing(store.connect(args.db)) as db, db:
-            print(store.issue(db, *args.issue_key))
+            print(store.issue(db, *args.issue_key, ttl_days=ttl))
+        return
+    if args.revoke_key:
+        with contextlib.closing(store.connect(args.db)) as db, db:
+            if not store.revoke_key(db, *args.revoke_key):
+                p.error("No matching account.")
+        print("Access key revoked. Workspace records were retained.")
         return
     server = create_server(
         app,

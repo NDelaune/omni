@@ -67,13 +67,13 @@ Run `python -m unittest discover -s tests -v` with the dependencies installed. O
 
 ## 7. Prepare and verify the shared installation separately
 
-**Deployment administrator, Codex and independent reviewers.** Choose the host, administrator and backup owner. Configure HTTPS, encrypted storage, least-privilege service accounts, isolated parsing and a credential issuance, expiry and revocation process. Implement outstanding operational pieces for the chosen deployment, including migrations, refresh job state, monitoring and backup expiry.
+**Deployment administrator, Codex and independent reviewers.** Choose the host, administrator and backup owner. Configure HTTPS, encrypted storage, least-privilege service accounts, isolated parsing and a credential issuance, expiry and revocation process. Implement outstanding operational pieces for the chosen deployment, including migrations, refresh job state, monitoring and backup expiry. Use the [shared staging checklist](docs/SHARED-STAGING.md) and [access-key lifecycle](docs/KEY-LIFECYCLE.md). The two-tenant synthetic check is not a hosted staging sign-off.
 
 On staging, use two companies and users with different source grants. Grant, accept and revoke access. Repeat searches, previews, joins, snapshots, original-file downloads and exports after revocation and source deletion. Exercise concurrent imports and restore a backup into a separate environment. **Done when** restored balances, permissions and audit history match the reference, the intended workload runs within measured limits, and the engineering and security reviewers have dispositioned release-blocking findings.
 
 ## 8. Release the edition that passed acceptance
 
-**Product owner and administrator.** Record the exact commit, supported formats, operating systems, file limits, known issues and support contact. Publish installation, upgrade, backup, restore and rollback instructions for that edition. Run the acceptance example from the packaged release. For a shared deployment, repeat the access and recovery checks on the target infrastructure before onboarding the team.
+**Product owner and administrator.** Record the exact commit, supported formats, operating systems, file limits, known issues and support contact. Publish installation, upgrade, backup, restore and rollback instructions for that edition. Build and verify a [commit-pinned release candidate](docs/RELEASE-CANDIDATE.md), then run its acceptance example from a fresh installation. For a shared deployment, repeat the access and recovery checks on the target infrastructure before onboarding the team.
 
 **Local release exit:** the second close is signed off, and a second operator can install the tagged version, reproduce the fixture, recover the workspace and explain where users report a discrepancy. Shared rollout and new connectors are separate milestones; neither substitutes for local acceptance. Keep the buyer’s acceptance record with the release and the deployment test results with the edition they cover.
 
@@ -91,7 +91,7 @@ On staging, use two companies and users with different source grants. Grant, acc
 
 ## 10. Complete the broader analysis product
 
-**Product owner and Codex.** Choose an acceptance question for each additional workflow. For example, have a department define “sales this month,” including date basis, currency, returns, tax and shipping. Save the full analysis definition with its source selections, filters, groups, sorts and pivots. Reopen it after a refresh and trace the result. Apply the same evidence tests to new formats such as OpenDocument, legacy Excel, presentations, JSON, XML and Parquet. Verify actual AWS Quick export fidelity before claiming native support.
+**Product owner and Codex.** Choose an acceptance question for each additional workflow. For example, have a department define “sales this month,” including date basis, currency, returns, tax and shipping. Save the full analysis definition with its source selections, filters, groups, sorts and pivots. Reopen it after a refresh and trace the result. Use **Sources → Group and summarize → Save analysis**, then **Explore → Saved analyses** to rerun a single-source recipe against the currently authorized revision. This does not yet save multi-source joins or arbitrary sort and pivot layouts. Flat [JSON and XML records](docs/STRUCTURED-IMPORT.md) are qualified for synthetic line matching and evidence; OpenDocument, legacy Excel, presentations, and Parquet need separate format qualification. Verify actual AWS Quick export fidelity before claiming native support.
 
 If external AI is selected, give it authorized evidence and verified calculations. Test that instructions inside a supplier document cannot trigger actions or expose another source. **Platform exit:** each workflow in the agreed release scope has an owner, a reproducible answer, a permission test, published support limits and an accepted business result. Keep unselected integrations on the roadmap.
 
@@ -108,3 +108,16 @@ Copy this blank form into the business's controlled workspace. Do not commit fil
 - [ ] **Line comparison complete:** Exact matches / checked lines; missing and extra lines; unresolved material differences; affected unknown balances; import time and staff minutes.
 - [ ] **Buyer decision:** Pass or blocked, reasons, accepted report version, and owner and next action for every unresolved item.
 - [ ] **Second close reproduced:** Close ID, independent operator, frozen commit and rules, and buyer decision. Required for local release, not for first-pilot sign-off.
+
+
+## Verification boundaries
+
+| Guide area | What can be verified with synthetic data | What still needs acceptance |
+|---|---|---|
+| 1–4 · Purchasing validation | Two example closes, buyer-CSV comparison, unknown-vs-zero and reimport checks | Buyer-approved scope, real exports, a second real operator and purchasing sign-off |
+| 5 · Local install | Clean local environment, end-to-end demo and workbook, restart and oversized replacement checks | macOS runner; clean-machine and operator checks for the exact candidate; interruption drill on the target |
+| 6 · Formats | Qualified synthetic Word/Excel fixtures, flat JSON/XML, PDF evidence-only | Representative business documents; PDF line extraction/OCR and any additional format before advertising support |
+| 7 · Shared staging | Two-tenant lifecycle, refresh/restore tests, and operator-controlled key expiry/revocation | Approved host, TLS, encrypted storage, isolated parser on that host, monitored jobs, migrations/retention drill, independent review |
+| 8 · Release | Commit-pinned packaging, hashes, local backup/restore, upgrade and rollback instructions | Select an approved edition, support owner, acceptance record and tagged release |
+| 9 · Connectors | Offline exports and synthetic provenance checks | Select the first missing business record and authorize its actual read-only source; qualify refresh and withdrawal before claiming live support |
+| 10 · Analysis | Save/rerun a single-source definition with grouping, optional sum and filter against current authorized evidence | Broader saved pivots, sort/join state, additional formats, and owner-approved analyses or external AI |

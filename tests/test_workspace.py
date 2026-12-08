@@ -204,11 +204,15 @@ class Workspace(unittest.TestCase):
         report = self.call("export")
         self.assertEqual(report["lines"][2]["outstanding"], "0")
         self.assertEqual(report["receipt_coverage"]["covered"], ["East", "West"])
+        east, west = report["receipt_coverage"]["warehouses"]
+        self.assertEqual((east["status"], west["status"]), ("export_received", "zero_confirmed"))
+        self.assertEqual(west["evidence"][0]["source"], "west.csv")
         from openpyxl import load_workbook
 
         book = load_workbook(io.BytesIO(self.call("workbook")), read_only=True)
         self.assertEqual(book["Receipt coverage"]["E2"].value, "East, West")
         self.assertTrue(book["Receipt coverage"]["G2"].value)
+        self.assertEqual(book["Warehouse evidence"]["B3"].value, "zero_confirmed")
         book.close()
         self.call("snapshot", {})
         self.assertEqual(self.call("history")[0]["receipt_coverage"]["expected"], scope)
@@ -221,6 +225,41 @@ class Workspace(unittest.TestCase):
         self.assertEqual(
             self.call("workspace")["report"]["receipt_coverage"]["missing"], ["West"]
         )
+
+    def test_receipt_exports_require_actual_warehouse_evidence(self):
+        scope = {"start": "2026-12-01", "end": "2026-12-31", "warehouses": ["East", "West"]}
+        self.call("close-scope", scope)
+        self.sample()
+        self.call("delete", {"id": self.call("workspace")["sources"][1]["id"]})
+        header = b"supplier,po,line,sku,event,quantity,unit,warehouse\n"
+        row = b"Northline Supply,PO-1048,10,00042,event-new,12,unit,East\n"
+
+        def publish(name, content, warehouses, **overrides):
+            data = header + content
+            config = app.defaults(extract(name, data)[0], "receipts")
+            config.update(receipt_scope={**scope, "warehouses": warehouses}, **overrides)
+            return self.call("import", {
+                "name": name, "base": None,
+                "data": base64.b64encode(data).decode(), "config": config,
+            })
+
+        publish("combined.csv", row, ["East", "West"])
+        report = self.call("export")
+        east, west = report["receipt_coverage"]["warehouses"]
+        self.assertEqual((east["status"], west["status"]), ("export_received", "missing"))
+        self.assertFalse(report["receipt_coverage"]["complete"])
+        self.assertTrue(all(l["outstanding"] is None for l in report["lines"]))
+
+        publish("cropped.csv", row.replace(b"East", b"West"), ["West"], end=1)
+        report = self.call("export")
+        self.assertEqual(report["receipt_coverage"]["missing"], ["West"])
+        self.assertIn("full receipt export", report["receipt_coverage"]["problems"][0]["reason"])
+
+        publish("east-empty.csv", b"", ["East"])
+        report = self.call("export")
+        self.assertEqual(report["receipt_coverage"]["warehouses"][0]["status"], "conflicting")
+        self.assertFalse(report["receipt_coverage"]["complete"])
+        self.assertTrue(all(l["outstanding"] is None for l in report["lines"]))
 
     def test_reject_invalid_period_and_inconsistent_receipt_rows(self):
         self.call(

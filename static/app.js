@@ -249,12 +249,11 @@ async function lineDetails(r) {
     node("h2", r.po + " / line " + r.line + " · " + r.sku),
     node(
       "p",
-      qty(r.ordered) +
-        " ordered − " +
-        qty(r.received) +
-        " received = " +
-        qty(r.outstanding) +
-        " outstanding",
+      latest.report.receipt_coverage?.complete
+        ? qty(r.ordered) + " ordered − " + qty(r.received) +
+          " received = " + qty(r.outstanding) + " outstanding"
+        : qty(r.ordered) + " ordered · " + qty(r.received) +
+          " observed received · Outstanding unknown (incomplete receipt coverage)",
     ),
     ...evidence(r.evidence),
   );
@@ -266,7 +265,7 @@ function lines(rows) {
       "SKU",
       "Supplier",
       "Ordered",
-      "Received",
+      state.report.receipt_coverage?.complete ? "Received" : "Observed received",
       "Outstanding",
       "Status",
       "Evidence",
@@ -832,6 +831,12 @@ function scopeFields(existing) {
     entered: () => Boolean(start.value || end.value || names.value.trim()),
   };
 }
+const coverageLabels = {
+  export_received: "Export received",
+  zero_confirmed: "Zero receipts declared",
+  missing: "Evidence missing",
+  conflicting: "Conflicting evidence",
+};
 function coveragePanel(info) {
   if (!info) return node("p","Restart Omni to enable warehouse coverage checks.");
   const edit = btn(
@@ -884,6 +889,19 @@ function coveragePanel(info) {
     ),
     node("p", "Covered: " + (info.covered.join(", ") || "None")),
     node("p", "Missing: " + (info.missing.join(", ") || "None")),
+    ...(info.warehouses?.length
+      ? [grid(
+          ["Warehouse", "Evidence status", "Receipt source versions"],
+          info.warehouses.map((w) => [
+            w.warehouse,
+            coverageLabels[w.status] || w.status,
+            w.evidence.map((s) => s.source + " · v" + s.version).join(", ") || "None",
+          ]),
+        )]
+      : []),
+    ...(!info.complete
+      ? [node("p", "Final balances are unknown while receipt coverage is incomplete or conflicting.")]
+      : []),
     ...info.problems.map((x) => node("p", x.source + " · " + x.reason)),
     edit,
   );
@@ -927,7 +945,7 @@ function reports() {
           "Supplier",
           "SKU",
           "Ordered",
-          "Received",
+          state.report.receipt_coverage?.complete ? "Received" : "Observed received",
           "Sold",
           "Customer returns",
           "Outstanding",
@@ -1017,7 +1035,7 @@ function mapping(source, preview) {
     node("h3", "Receipt export coverage"),
     node(
       "p",
-      "Fill in these fields only when the export includes all receipts for the listed warehouses over the full date range.",
+      "Use the full export with its header first. Map the warehouse column for multi-warehouse files. To declare zero receipts, use a full, header-only export scoped to one warehouse and the full close period.",
     ),
     receiptScope.element,
     field(

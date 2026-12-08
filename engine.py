@@ -5,7 +5,7 @@ from collections import defaultdict
 from datetime import date
 from decimal import Decimal, localcontext
 
-VERSION = "po-receipt/2"
+VERSION = "po-receipt/3"
 FIELDS = (
     "supplier",
     "po",
@@ -56,6 +56,14 @@ def validate_scope(scope):
     }
 
 
+def receipt_rows_for_coverage(source):
+    cfg = source["config"]
+    table = next((t for t in source["tables"] if t["name"] == cfg["table"]), None)
+    if table is None or cfg["header"] != 0 or cfg["end"] != len(table["rows"]):
+        return None
+    return table["rows"][1:]
+
+
 def receipt_coverage(receipts, expected):
     scoped = any("receipt_scope" in s["config"] for s in receipts)
     if expected is None:
@@ -64,43 +72,92 @@ def receipt_coverage(receipts, expected):
             "covered": [],
             "missing": [],
             "problems": [],
+            "warehouses": [],
             "mode": "scope required" if scoped else "file declaration",
             "complete": bool(receipts)
             and not scoped
             and all(
-                s["config"].get("complete") is True and not s["warning"]
+                s["config"].get("complete") is True
+                and not s["warning"]
+                and bool(receipt_rows_for_coverage(s))
                 for s in receipts
             ),
         }
     names = {w.casefold(): w for w in expected["warehouses"]}
-    covered, problems = set(), []
+    evidence, problems = defaultdict(list), []
+
+    def problem(source, reason):
+        problems.append(
+            {"id": source["id"], "source": source["name"], "reason": reason}
+        )
+
     for source in receipts:
-        scope = source["config"].get("receipt_scope")
-        reason = None
+        cfg = source["config"]
+        scope = cfg.get("receipt_scope")
         if source["warning"]:
-            reason = "Latest refresh failed"
-        elif not scope:
-            reason = "Receipt scope missing"
-        elif (scope["start"], scope["end"]) != (expected["start"], expected["end"]):
-            reason = "Receipt period differs from close"
+            problem(source, "Latest refresh failed")
+            continue
+        if not scope:
+            problem(source, "Receipt scope missing")
+            continue
+        if (scope["start"], scope["end"]) != (expected["start"], expected["end"]):
+            problem(source, "Receipt period differs from close")
+            continue
+        supplied = {w.casefold() for w in scope["warehouses"]}
+        if supplied - names.keys():
+            problem(source, "Receipt scope includes a warehouse outside the close")
+            continue
+        raw_rows = receipt_rows_for_coverage(source)
+        if raw_rows is None:
+            problem(source, "Select the full receipt export with its header first")
+            continue
+        rows = [
+            row for row in raw_rows
+            if row["excluded"] not in ("Subtotal or total label", "Hidden row")
+        ]
+        kind = "export_received"
+        if not raw_rows and len(supplied) == 1:
+            # Publishing the full, header-only source with one explicit scope
+            # records the operator's declaration of zero; not independent proof.
+            witnessed, kind = supplied, "zero_confirmed"
+        elif not rows:
+            problem(source, "Zero receipts need a full header-only export for one warehouse")
+            continue
         else:
-            supplied = {w.casefold() for w in scope["warehouses"]}
-            if supplied - names.keys():
-                reason = "Receipt scope includes a warehouse outside the close"
-            else:
-                covered.update(supplied)
-        if reason:
-            problems.append(
-                {"id": source["id"], "source": source["name"], "reason": reason}
-            )
-    missing = names.keys() - covered
+            idx = cfg["columns"].get("warehouse")
+            if len(supplied) > 1 and idx is None:
+                problem(source, "Map the warehouse column for a multi-warehouse export")
+                continue
+            witnessed = supplied if idx is None else {
+                row["values"][idx].strip().casefold()
+                for row in rows if idx < len(row["values"])
+            }
+            if idx is not None and (
+                witnessed - supplied or any(idx >= len(row["values"]) for row in rows)
+            ):
+                problem(source, "A receiving row has an unverified warehouse")
+                continue
+        for key in witnessed:
+            evidence[key].append({
+                "id": source["id"], "source": source["name"],
+                "version": source["version"], "status": kind,
+            })
+    states = []
+    for key in sorted(names):
+        sources = evidence[key]
+        kinds = {s["status"] for s in sources}
+        state = "missing" if not kinds else next(iter(kinds)) if len(kinds) == 1 else "conflicting"
+        states.append({"warehouse": names[key], "status": state, "evidence": sources})
+    covered = [s["warehouse"] for s in states if s["status"] in ("export_received", "zero_confirmed")]
+    missing = [s["warehouse"] for s in states if s["status"] == "missing"]
     return {
         "expected": expected,
-        "covered": [names[w] for w in sorted(covered)],
-        "missing": [names[w] for w in sorted(missing)],
+        "covered": covered,
+        "missing": missing,
         "problems": problems,
+        "warehouses": states,
         "mode": "warehouse and period",
-        "complete": not missing and not problems,
+        "complete": len(covered) == len(names) and not problems,
     }
 
 

@@ -81,7 +81,12 @@ def export_book(report):
         "returned",
         "outstanding",
     ]
-    sheet("SKU summary", sku_keys, [[r[k] for k in sku_keys] for r in report["by_sku"]])
+    def receipt_headers(keys):
+        if report["receipt_coverage"]["complete"]:
+            return keys
+        return ["observed_received" if key == "received" else key for key in keys]
+
+    sheet("SKU summary", receipt_headers(sku_keys), [[r[k] for k in sku_keys] for r in report["by_sku"]])
     keys = [
         "supplier",
         "po",
@@ -92,7 +97,7 @@ def export_book(report):
         "outstanding",
         "status",
     ]
-    sheet("Purchase orders", keys, [[r[k] for k in keys] for r in report["lines"]])
+    sheet("Purchase orders", receipt_headers(keys), [[r[k] for k in keys] for r in report["lines"]])
     keys = ["supplier", "sku", "sold", "returned"]
     sheet("Sales", keys, [[r[k] for k in keys] for r in report["sales"]])
     refs = {}
@@ -215,6 +220,15 @@ def export_book(report):
                     p["source"] + " · " + p["reason"] for p in coverage["problems"]
                 ),
             ]
+        ],
+    )
+    sheet(
+        "Warehouse evidence",
+        ["Warehouse", "Status", "Receipt source", "Source version", "Source status"],
+        [
+            [w["warehouse"], w["status"], s.get("source"), s.get("version"), s.get("status")]
+            for w in coverage.get("warehouses", [])
+            for s in w["evidence"] or [{}]
         ],
     )
     out = BytesIO()

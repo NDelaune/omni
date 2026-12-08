@@ -259,6 +259,7 @@ class Application:
             if path.endswith("preview"):
                 return {
                     "base": base,
+                    "catalog": store.catalog_entries(db, who).get(previous["id"]) if previous else None,
                     "tables": [
                         {**t, "count": len(t["rows"]), "rows": t["rows"][:50]}
                         for t in tables
@@ -289,11 +290,20 @@ class Application:
                 or len(cfg.get("coverage", "")) > 500
             ):
                 raise ValueError("Coverage note is limited to 500 characters.")
+            metadata = store.validate_catalog(b["catalog"]) if "catalog" in b else None
             db.execute("BEGIN IMMEDIATE")
-            return {
-                "version": store.publish(db, who, name, data, tables, cfg, b["base"])
-            }
+            version = store.publish(db, who, name, data, tables, cfg, b["base"])
+            if metadata is not None:
+                store.set_catalog_entry(db, who, store.head(db, who, name)["id"], metadata)
+            return {"version": version}
         db.execute("BEGIN IMMEDIATE" if method == "POST" else "BEGIN")
+        if method == "POST" and path == "/api/catalog-entry":
+            return store.set_catalog_entry(db, who, b["id"], b["catalog"])
+        if method == "GET" and (m := re.fullmatch(r"/api/catalog-history/([0-9]{1,19})", path)):
+            sid = int(m[1])
+            if not 1 <= sid < 2**63:
+                raise LookupError()
+            return {"versions": store.source_versions(db, who, sid)}
         if method == "GET" and path == "/api/workspace":
             ss = store.sources(db, who)
             invitations = [

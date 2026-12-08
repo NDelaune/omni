@@ -1,6 +1,6 @@
 # Omni
 
-Omni helps a purchasing team answer **“Which purchase orders are still short?”** Import the supplier’s order and the warehouse’s receiving records, then open a purchase-order line to see the balance and the original rows behind it. Add a sales export to see units sold and customer returns alongside the purchasing figures.
+Omni is a local **import catalog** for files and approved database snapshots. It keeps original files, extracted records, source versions, and catalog labels together. The optional Reconciliation workspace answers purchasing questions when you map imports as orders, receipts, or sales. For everything else, leave the import as **reference** and use the catalog or Explore.
 
 In the included example, the purchase order for Northline Supply lists **10 cases of SKU `00042`**. Each case holds 12 units. The warehouse receives 48, 36 and 12 units in three shipments. Once the buyer confirms that the warehouse code `W-42` refers to the same product, Omni shows **120 ordered − 96 received = 24 outstanding**. A different order line has a missing pack size, so its balance stays **Unknown**.
 
@@ -11,13 +11,21 @@ Omni is a working pilot. The local edition runs in your browser on one computer.
 | Workspace | What you can do |
 |---|---|
 | **Reconciliation** | Ask about short, completed or unresolved orders. Filter PO lines by status, see ordered and received quantities, and select **Trace** to inspect the source rows, unit conversions and original files. Set the dates and warehouses expected for a close. |
-| **Sources** | Upload a file, preview its contents, select a sheet or table and map columns. Inspect original rows, download a source, group records, or reimport a revised copy. See the owner, active version, import time and freshness warning. In shared mode, manage read access and accept sources offered by teammates. |
+| **Sources / Import catalog** | Import a file, assign a source type, collection and tags, and search or filter the catalog. Inspect parsed rows, download an original or prior version, or reimport a revised copy. A new name keeps same-named inputs separate. |
 | **Explore** | Search across accessible documents and tables. Look up orders by PO, supplier, SKU, description or status, change the sort order, and save a text search for later. |
 | **Cross-reference** | Inspect confirmed supplier SKU aliases and the evidence behind them. Open proposed matches for review. |
 | **Exceptions** | Investigate conflicting event IDs, unmatched receipt lines, missing quantities or pack sizes, unavailable formula results and excluded rows. Preview the effect of a proposed SKU alias before confirming it. For a source-data error, correct the original file and reimport it. |
 | **Reports** | Review the SKU summary, calculation definition, covered sources and warehouse gaps. Export an Excel workbook for review or JSON for the full evidence record. Save a snapshot before a refresh and compare its outstanding balances with today’s results. |
 
 The question box recognizes a small set of purchasing questions. For a custom inspection log or another table outside the purchasing model, import it as **reference** and use search or **Group and summarize**. You can select two grouping fields, filter rows, count records, sum a numeric column and inspect the source locations behind each group. These features run without an external AI service.
+
+## What goes into the catalog
+
+- **AWS Quick:** Download an authorized CSV or Excel export, or a supported Word/text-PDF document. Choose **AWS Quick export** as its source type. A PDF provides searchable pages for reference rather than imported line items. Omni does not connect to the AWS account or schedule Quick refreshes. [AWS Quick visual exports](https://docs.aws.amazon.com/quicksuite/latest/userguide/exporting-data.html)
+- **Microsoft Excel:** Import an `.xlsx` workbook directly, select the sheet or range to use, and inspect other supported tables in the retained file. Omni does not need Excel installed or a Microsoft account to read that file. Legacy `.xls` is not supported.
+- **SQL:** An administrator can bring in an approved read-only SQLite or PostgreSQL view as a CSV snapshot. The snapshot appears under **SQL snapshot** and retains source record keys; it is not a live mirror of the database. SQLite is exercised in the synthetic tests; live PostgreSQL qualification is separate. See [SQL snapshots](#approved-sql-snapshots).
+
+Use **Collection** for a workstream (for example, Receiving or Monthly Close), and **Tags** for flexible labels (for example, October and East). Catalog labels/options are private to each workspace user and don't change file history. Only currently accessible sources appear. Reimport under the same name to publish a version, or enter a different name in the import dialog to keep sources side by side. **Version history** lists up to 100 stored revisions, including the active version, and lets you download the original bytes. This is a versioned import workspace, not an unbounded data warehouse.
 
 ## Open the local edition
 

@@ -30,6 +30,7 @@ def initialize(path):
         CREATE TABLE IF NOT EXISTS grants(source INTEGER REFERENCES sources ON DELETE CASCADE,user TEXT,accepted INTEGER DEFAULT 0,PRIMARY KEY(source,user));
         CREATE TABLE IF NOT EXISTS rules(tenant TEXT,user TEXT,supplier TEXT,alias TEXT,sku TEXT,proof TEXT,confirmed TEXT,PRIMARY KEY(tenant,user,supplier,alias));
         CREATE TABLE IF NOT EXISTS views(tenant TEXT,user TEXT,name TEXT,criteria TEXT,PRIMARY KEY(tenant,user,name));
+        CREATE TABLE IF NOT EXISTS catalog_entries(tenant TEXT NOT NULL,user TEXT NOT NULL,source INTEGER NOT NULL REFERENCES sources ON DELETE CASCADE,origin TEXT NOT NULL,collection TEXT NOT NULL,tags TEXT NOT NULL,PRIMARY KEY(tenant,user,source));
         CREATE TABLE IF NOT EXISTS analysis_definitions(tenant TEXT,user TEXT,name TEXT,source INTEGER NOT NULL REFERENCES sources ON DELETE CASCADE,layout TEXT NOT NULL,settings TEXT NOT NULL,PRIMARY KEY(tenant,user,name));
         CREATE TABLE IF NOT EXISTS close_scopes(tenant TEXT,user TEXT,scope TEXT,PRIMARY KEY(tenant,user));
         CREATE TABLE IF NOT EXISTS audit(tenant TEXT,user TEXT,action TEXT,source INTEGER,at TEXT);
@@ -98,21 +99,88 @@ def visible(db, who, source_id=None):
     ).fetchall()
 
 
-def sources(db, who):
-    return [
-        {
-            "id": r["id"],
-            "name": r["name"],
-            "owner": r["owner"],
-            "version": r["head"],
-            "refreshed": r["refreshed"],
-            "warning": r["warning"],
-            "config": json.loads(r["config"]),
-            "tables": json.loads(r["tables"]),
-        }
-        for r in visible(db, who)
-    ]
+CATALOG_ORIGINS = {"aws-quick", "excel", "sql", "file"}
 
+
+def validate_catalog(entry):
+    if not isinstance(entry, dict) or set(entry) != {"origin", "collection", "tags"}:
+        raise ValueError("Supply a source type, collection and tags.")
+    origin, collection, tags = entry["origin"], entry["collection"], entry["tags"]
+    if not isinstance(origin, str) or origin not in CATALOG_ORIGINS:
+        raise ValueError("Choose a supported source type.")
+    if not isinstance(collection, str) or len(collection.strip()) > 80 or (
+        collection.strip() and not collection.strip().isprintable()
+    ):
+        raise ValueError("Use a printable collection name of up to 80 characters.")
+    if not isinstance(tags, list) or len(tags) > 12:
+        raise ValueError("Use at most 12 tags.")
+    unique = {}
+    for value in tags:
+        if not isinstance(value, str) or not 1 <= len(value.strip()) <= 32 or not value.strip().isprintable():
+            raise ValueError("Tags must be printable and 1 to 32 characters.")
+        unique.setdefault(value.strip().casefold(), value.strip())
+    return {"origin": origin, "collection": collection.strip(), "tags": list(unique.values())}
+
+
+def set_catalog_entry(db, who, sid, entry):
+    if type(sid) is not int or not 1 <= sid < 2**63:
+        raise ValueError("Select a source.")
+    if not visible(db, who, sid):
+        raise PermissionError()
+    entry = validate_catalog(entry)
+    db.execute(
+        """INSERT INTO catalog_entries (tenant,user,source,origin,collection,tags)
+        VALUES(?,?,?,?,?,?) ON CONFLICT(tenant,user,source) DO UPDATE SET
+        origin=excluded.origin,collection=excluded.collection,tags=excluded.tags""",
+        (*who, sid, entry["origin"], entry["collection"], json.dumps(entry["tags"])),
+    )
+    return entry
+
+
+def catalog_entries(db, who):
+    return {
+        r["source"]: {"origin": r["origin"], "collection": r["collection"], "tags": json.loads(r["tags"])}
+        for r in db.execute("SELECT source,origin,collection,tags FROM catalog_entries WHERE tenant=? AND user=?", who)
+    }
+
+
+def default_catalog(name, config):
+    if config.get("connector") in ("sqlite", "postgresql"):
+        origin = "sql"
+    else:
+        origin = "excel" if name.lower().endswith(".xlsx") else "file"
+    return {"origin": origin, "collection": "", "tags": []}
+
+
+def sources(db, who):
+    metadata = catalog_entries(db, who)
+    result = []
+    for r in visible(db, who):
+        config = json.loads(r["config"])
+        result.append({
+            "id": r["id"], "name": r["name"], "owner": r["owner"],
+            "version": r["head"], "refreshed": r["refreshed"], "warning": r["warning"],
+            "config": config, "tables": json.loads(r["tables"]),
+            "catalog": metadata.get(r["id"], default_catalog(r["name"], config)),
+        })
+    return result
+
+
+def source_versions(db, who, sid):
+    visible_sources = visible(db, who, sid)
+    if not visible_sources:
+        raise PermissionError()
+    head_version = visible_sources[0]["head"]
+    return [
+        {"version": row["version"], "imported": row["refreshed"],
+         "size_bytes": row["size_bytes"], "active": row["version"] == head_version}
+        for row in db.execute(
+            """SELECT version,refreshed,length(original) AS size_bytes
+               FROM revisions WHERE source=? ORDER BY (version=?) DESC, refreshed DESC, rowid DESC
+               LIMIT 100""",
+            (sid, head_version),
+        )
+    ]
 
 
 def analysis_definitions(db, who):

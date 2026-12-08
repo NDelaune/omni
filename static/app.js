@@ -49,8 +49,8 @@ const select = (options, value) => {
 const date = (s) => (s ? new Date(s).toLocaleString() : "Not supplied");
 const qty = (v) => (v == null ? "Unknown" : String(v));
 const tabs = [
-  "Reconciliation",
   "Sources",
+  "Reconciliation",
   "Explore",
   "Cross-reference",
   "Exceptions",
@@ -420,54 +420,127 @@ function dashboard() {
       .map((s) => node("p", s.name + " · " + s.warning)),
   ];
 }
+const catalogOrigins = [
+  ["aws-quick", "AWS Quick export"],
+  ["excel", "Excel workbook"],
+  ["sql", "SQL snapshot"],
+  ["file", "Other file"],
+];
+const originLabels = Object.fromEntries(catalogOrigins);
+let catalogFilter = { search: "", origin: "", collection: "" };
+
+function catalogFields(existing) {
+  const origin = select(catalogOrigins, existing.origin);
+  const collection = input(existing.collection);
+  collection.maxLength = 80;
+  const tags = input(existing.tags.join(", "));
+  tags.maxLength = 480;
+  return {
+    controls: box("grid", field("Source type", origin), field("Collection", collection), field("Tags (comma separated)", tags)),
+    read: () => ({
+      origin: origin.value,
+      collection: collection.value,
+      tags: tags.value.split(",").map((v) => v.trim()).filter(Boolean),
+    }),
+  };
+}
+
+function organize(s) {
+  const fields = catalogFields(s.catalog);
+  modal(
+    node("h2", "Organize " + s.name),
+    node("p", "These catalog labels are yours. They do not change the imported file or its version."),
+    fields.controls,
+    btn("Save labels", async () => {
+      await api("catalog-entry", { id: s.id, catalog: fields.read() });
+      $("dialog").close();
+      await refresh();
+    }, "accent"),
+  );
+}
+
+async function sourceHistory(s) {
+  const entries = (await api("catalog-history/" + s.id)).versions;
+  modal(
+    node("h2", "Version history · " + s.name),
+    node("p", "Up to 100 stored versions, with the active version first."),
+    grid(["Version", "Imported", "Original size", "File"], entries.map((v) => [
+      (v.active ? "Active · " : "") + v.version.slice(0, 12),
+      date(v.imported),
+      v.size_bytes.toLocaleString() + " bytes",
+      btn("Download original · " + v.version.slice(0, 8), () =>
+        download("source/" + s.id + "/original/" + v.version, s.name)),
+    ])),
+  );
+}
+
 function sources() {
-  return [
-    title(
-      "Sources",
-      "Manage source versions, coverage and original files.",
-      btn("Import source", importer, "accent"),
-    ),
-    ...state.invitations.map((s) =>
-      box(
-        "card",
-        node("h2", s.name),
-        node("p", "Shared by " + s.owner),
-        btn("Include in my workspace", async () => {
-          await api("accept", { id: s.id });
-          await refresh();
-        }),
-      ),
-    ),
-    ...state.sources.map((s) => {
+  const searchInput = input(catalogFilter.search, "search");
+  searchInput.placeholder = "File, collection, tag, or owner";
+  const origin = select([["", "All source types"], ...catalogOrigins], catalogFilter.origin);
+  const collections = [...new Set(state.sources.map((s) => s.catalog.collection).filter(Boolean))]
+    .sort((a, b) => a.localeCompare(b));
+  const collection = select([["", "All collections"], ...collections.map((c) => [c, c])], catalogFilter.collection);
+  if (!collections.includes(catalogFilter.collection)) collection.value = "";
+  const list = box(""),
+    count = node("p");
+  count.setAttribute("aria-live", "polite");
+  const draw = () => {
+    catalogFilter = { search: searchInput.value, origin: origin.value, collection: collection.value };
+    const terms = catalogFilter.search.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    const hits = state.sources.filter((s) => {
+      const haystack = [
+        s.name, s.owner, s.config.table, s.config.role, s.catalog.collection, ...s.catalog.tags
+      ].join(" ").toLowerCase();
+      return (!origin.value || s.catalog.origin === origin.value) &&
+        (!collection.value || s.catalog.collection === collection.value) &&
+        terms.every((term) => haystack.includes(term));
+    }).sort((a, b) => b.refreshed.localeCompare(a.refreshed) || b.id - a.id);
+    count.textContent = hits.length + " of " + state.sources.length + " sources";
+    list.replaceChildren(...hits.map((s) => {
       const actions = [
         btn("Inspect records", () => browse(s)),
+        btn("Organize", () => organize(s)),
+        btn("Version history", () => sourceHistory(s)),
         btn("Group and summarize", () => summarize(s)),
-        btn("Original file", () =>
-          download("source/" + s.id + "/original", s.name),
-        ),
+        btn("Original file", () => download("source/" + s.id + "/original", s.name)),
       ];
       if (s.owner === state.user) actions.push(btn("Manage", () => manage(s)));
       return box(
         "card source",
-        box(
-          "bar",
-          node("h2", s.name),
-          node("span", s.config.role, "badge complete"),
-        ),
-        node(
-          "p",
-          s.config.table +
-            " · Owner " +
-            s.owner +
-            " · Imported " +
-            date(s.refreshed),
-        ),
+        box("bar", node("h2", s.name), node("span", originLabels[s.catalog.origin], "badge complete")),
+        node("p", (s.catalog.collection || "Unfiled") + (s.catalog.tags.length ? " · " + s.catalog.tags.join(", ") : "")),
+        node("p", s.config.table + " · " + s.config.role + " · Owner " + s.owner + " · Imported " + date(s.refreshed)),
         node("p", s.config.coverage || "Coverage not supplied"),
-        node("small", "Version " + s.version),
-        node("p", s.warning || "Uploaded snapshot · manual refresh"),
+        node("small", "Active version " + s.version.slice(0, 12)),
+        node("p", s.warning || "Stored snapshot · manual refresh"),
         box("actions", ...actions),
       );
-    }),
+    }));
+    if (!hits.length) {
+      list.append(node("p", state.sources.length ? "No sources match these filters." : "Import a file to start your catalog."));
+      if (!state.sources.length) list.append(btn("Load example workspace", async () => {
+        await api("sample", {});
+        await refresh();
+      }));
+    }
+  };
+  searchInput.oninput = origin.onchange = collection.onchange = draw;
+  draw();
+  return [
+    title("Import catalog", "Keep files and database snapshots together. Reconciliation is optional.",
+          btn("Import source", importer, "accent")),
+    panel("Find imported sources",
+      box("grid", field("Search catalog", searchInput), field("Source type", origin), field("Collection", collection)),
+      count),
+    ...state.invitations.map((s) =>
+      box("card", node("h2", s.name), node("p", "Shared by " + s.owner),
+        btn("Include in my workspace", async () => {
+          await api("accept", { id: s.id });
+          await refresh();
+        })),
+    ),
+    list,
   ];
 }
 function manage(s) {
@@ -1026,7 +1099,10 @@ function reports() {
   ];
 }
 function importer() {
-  const file = input("", "file");
+  const file = input("", "file"), catalogName = input();
+  catalogName.placeholder = "Leave blank to keep the filename";
+  catalogName.maxLength = 110;
+  file.onchange = () => { catalogName.value = ""; };
   file.accept = ".csv,.tsv,.xlsx,.docx,.pdf,.json,.xml";
   const next = btn(
     "Preview file",
@@ -1040,8 +1116,12 @@ function importer() {
         reader.onerror = () => rej(Error("File read failed"));
         reader.readAsDataURL(selected);
       });
+      const extension = selected.name.slice(selected.name.lastIndexOf("."));
+      const custom = catalogName.value.trim();
+      const name = !custom ? selected.name
+        : custom.toLowerCase().endsWith(extension.toLowerCase()) ? custom : custom + extension;
       const source = {
-        name: selected.name,
+        name,
         data,
         modified: new Date(selected.lastModified).toISOString(),
       };
@@ -1053,13 +1133,19 @@ function importer() {
     node("h2", "Import source"),
     node(
       "p",
-      "CSV, TSV, XLSX, DOCX or text PDF · up to 5 MiB. For AWS Quick, download the authorized visual or document first. PDF pages are searchable evidence.",
+      "CSV, TSV, XLSX, DOCX, text PDF, JSON, and XML · up to 5 MiB. Download an authorized AWS Quick export before importing. SQL snapshots can be imported by the administrator or uploaded from an approved export.",
     ),
     field("Choose a file", file),
+    field("Optional name in Omni (keeps the original file type)", catalogName),
+    node("p", "Use a different name to keep separate sources with the same filename."),
     next,
   );
 }
 function mapping(source, preview) {
+  const labels = catalogFields(preview.catalog || {
+    origin: source.name.toLowerCase().endsWith(".xlsx") ? "excel" : "file",
+    collection: "", tags: [],
+  });
   const tables = preview.tables.filter((t) => t.count && !t.hidden);
   if (!tables.length) throw Error("No visible tables.");
   const tp = select(
@@ -1143,6 +1229,7 @@ function mapping(source, preview) {
       field("Final populated row index", end),
     ),
     sample,
+    labels.controls,
     node(
       "p",
       "For receipts and sales, map event to a stable, supplier-unique transaction LINE identifier. Hidden rows and labeled subtotals are excluded.",
@@ -1159,6 +1246,7 @@ function mapping(source, preview) {
         await api("import", {
           ...source,
           base: preview.base,
+          catalog: labels.read(),
           config: {
             table: tp.value,
             role: role.value,

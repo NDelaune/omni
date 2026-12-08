@@ -48,6 +48,7 @@ pilot_compare.py
 requirements.txt
 scripts/package_release.py
 scripts/workspace_backup.py
+scripts/verify_candidate.py
 sql_snapshot.py
 static/app.js
 static/index.html

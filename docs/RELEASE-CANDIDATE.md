@@ -28,6 +28,12 @@ python -m venv .venv
 
 On Windows use `.venv\Scripts\python.exe` instead of `.venv/bin/python`, and create the synthetic database under your approved test directory. Select **Load example workspace**, confirm the documented supplier alias, verify the 24-unit shortage and unknown pack-size line, export the workbook, then restart and reopen the same synthetic database. The packaging tests require Git to create temporary synthetic repositories; the Omni app does not require Git to run.
 
+### Run the synthetic install and recovery drill
+
+Run `python scripts/verify_candidate.py` using the same fresh interpreter used for the tests. On Windows, for example, run `.venv\Scripts\python.exe scripts/verify_candidate.py`. The default drill generates a 3,000-line XLSX. It starts Omni on loopback with temporary databases and checks the sample, evidence export and restart. It cancels a replacement upload, verifies an over-limit replacement is refused, and confirms that the old version is still present after restart. It then retries with a valid upload and verifies that the new version becomes active. The JSON output contains the OS, Python version, sample/import timing, and pass status. Keep that report with the candidate commit and OS record.
+
+This is an HTTP and local process check, not a keyboard walkthrough, recovery from a crash during SQLite commit, or proof of installation on another operating system. Continue to test those claims on the named machine.
+
 ## Upgrade and rollback
 
 Keep the previous app bundle, verified checksum, and a [protected workspace backup](LOCAL-RECOVERY.md). Restore the backup into a new protected path and test the candidate there; never use the only live database for a dress rehearsal. For rollback, restart the earlier app bundle with a compatible independently restored copy, not a database changed by a later release. Record commit, OS, Python version, result, known limits, and owner sign-off separately. A packaged synthetic pass does not qualify a Mac, real purchasing close, or shared deployment.

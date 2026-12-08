@@ -2,17 +2,31 @@
 
 **Start with one purchasing close.** Pick a period the buyer has already reconciled and gather the approved AWS Quick export, the supplier’s PO lines, the warehouse receipts and the buyer’s final balances. That gives you a way to tell whether Omni gets a real answer right before investing in more connectors.
 
-There are three finish lines: **a buyer can trust one close** (steps 1–4), **a team can operate the released product** (steps 5–8), and **Omni supports the broader analysis workflows you choose to sell** (steps 9–10). The local app, synthetic example, source tracing, warehouse coverage checks and shared-mode prototype already exist. See the [feature inventory](STATUS.md) and [setup instructions](README.md).
+There are three finish lines: **a buyer can trust one close** (steps 1–4), **a second operator can reproduce a different close and run the local release** (steps 5–8; shared deployment is separate), and **Omni supports the broader analysis workflows you choose to sell** (steps 9–10). The local app, synthetic example, source tracing, warehouse coverage checks and shared-mode prototype already exist. See the [feature inventory](STATUS.md) and [setup instructions](README.md).
 
 ## 1. Choose the close and write down what counts as correct
 
 **You and the purchasing owner.** Choose the inclusive dates, time zone, suppliers and expected warehouses. Keep approved business files in the business’s controlled workspace. Use a fresh Omni database for this period. Record the export filters, when the files were produced, and where each came from. Include sales only if you will evaluate sales and returns.
 
-Before importing, have the buyer record expected quantities by supplier, PO and line, including known shortages, over-receipts and unresolved cases. Agree on what constitutes a material difference and what timing and coverage would make the pilot useful. **Done when** the buyer can identify both the source of each reference balance and which warehouses were expected to report, including those with zero receipts.
+Before importing, have the buyer freeze and approve a dated, versioned reference from the reconciled close. Record expected quantities and units by supplier, PO and line, including known shortages, over-receipts and unresolved cases. Write down what counts as a material difference and any targets for elapsed import time or staff effort. Do not derive the reference from Omni's output. Correct a reference only with source evidence and a new buyer-approved version.
+
+**Sign-off blockers:** any unexplained material difference, any unexplained missing or extra line, or any missing warehouse evidence shown as a confirmed balance. Faster processing does not offset a blocker. **Done when** the buyer approves the reference, scope and pass/fail rules before the first import.
 
 ## 2. Reproduce the result in Omni
 
 **Buyer with Codex assisting.** First run the synthetic example and trace the 24-unit shortage to its four source rows. Then import the real orders and receipts through **Sources**, map the columns, and use **Set close scope** to enter the period and warehouses from step 1. Check that event IDs identify individual transaction lines and that case quantities have a supported pack size. Close dates describe the coverage of the export. Select the correct period in the source system before importing.
+
+### Record receipts and zero activity separately
+
+Record one entry per expected warehouse and receipt source; include the inclusive dates, time zone, export version, filters and reviewer. Use these three states:
+
+| Coverage state | Required evidence | Treatment |
+|---|---|---|
+| Export received | Authorized receipt export covers the named warehouse and full period. | Use the mapped receipt rows with their source references. |
+| Zero activity confirmed | Source-generated header-only export or explicit confirmation from the source owner tied to the warehouse, dates and filters. | Record zero only for that scoped source. An attestation in this checklist does not by itself change Omni; use a supported evidence import or keep the in-app balance unknown. |
+| Evidence missing | No qualifying export or confirmation, or an export with incomplete or conflicting scope. | Keep affected balances **Unknown**, show observed receipts separately and name the warehouse, source and gap in the review record. |
+
+A blank file, a view with restrictive filters, or a warehouse absent from another warehouse's export is not proof of zero. Save the coverage record with the controlled pilot files, not in GitHub. Check **Reports** for missing coverage and confirm that the exported result still distinguishes unknown from confirmed zero.
 
 Preview alias corrections under **Exceptions**. Save an untouched baseline report, apply only evidence-backed corrections, export the result and repeat the import. **Done when** each quantity can be traced, missing warehouse evidence leaves the balance unknown, and unchanged files reproduce the same figures. [Synthetic answer sheet](examples/ANSWER-KEY.md)
 
@@ -35,7 +49,9 @@ Report exact agreements out of independently checked lines, missing or extra lin
 
 Rerun the comparison on the original period after each material fix. Ask the buyer to explain a shortage, a complete line and an unknown balance through the interface without coaching. **Pilot exit:** the buyer accepts the differences, coverage and measured effort against the criteria from step 1. Record the accepted report version, remaining manual steps and owner decision.
 
-## 5. Qualify a local release on all supported systems
+## 5. Reproduce a second close and qualify the local release
+
+**Second close before release.** Use the first close to fix bugs and mappings. Freeze the candidate commit, mapping rules and acceptance criteria, then run an independently reconciled period or supplier not used for those fixes. A second operator should follow the README and this guide without coaching, starting from a fresh database. Record the source versions, scope, results and discrepancies. Have the buyer apply the same sign-off rules. If the team tunes the rules against the second close, use a fresh held-out close for the release decision. A green synthetic suite alone does not pass this gate.
 
 **Codex and a tester with clean machines.** Establish a green automated baseline first. The recorded local suite passed on Windows and in a Linux container. GitHub reported a startup failure for the push run on commit `c54af91`; inspect its annotations, address the reported cause and rerun the workflow. A macOS runner in the workflow definition alone does not establish a successful macOS test. [GitHub Actions run](https://github.com/NDelaune/omni/actions/runs/47969891134)
 
@@ -47,7 +63,7 @@ Run `python -m unittest discover -s tests -v` with the dependencies installed. O
 
 **Done when** every advertised format has a documented capability table, representative fixture and passing evidence check. If a format supports only manual review for this release, label it that way in the import screen and README.
 
-## 7. Prepare and verify the shared installation
+## 7. Prepare and verify the shared installation separately
 
 **Deployment administrator, Codex and independent reviewers.** Choose the host, administrator and backup owner. Configure HTTPS, encrypted storage, least-privilege service accounts, isolated parsing and a credential issuance, expiry and revocation process. Implement outstanding operational pieces for the chosen deployment, including migrations, refresh job state, monitoring and backup expiry.
 
@@ -57,7 +73,7 @@ On staging, use two companies and users with different source grants. Grant, acc
 
 **Product owner and administrator.** Record the exact commit, supported formats, operating systems, file limits, known issues and support contact. Publish installation, upgrade, backup, restore and rollback instructions for that edition. Run the acceptance example from the packaged release. For a shared deployment, repeat the access and recovery checks on the target infrastructure before onboarding the team.
 
-**Release exit:** a second operator can install the tagged version, reproduce the fixture, recover the workspace and explain where users report a discrepancy. Keep the buyer’s acceptance record and the deployment test results with the release.
+**Local release exit:** the second close is signed off, and a second operator can install the tagged version, reproduce the fixture, recover the workspace and explain where users report a discrepancy. Shared rollout and new connectors are separate milestones; neither substitutes for local acceptance. Keep the buyer’s acceptance record with the release and the deployment test results with the edition they cover.
 
 ## 9. Add live connectors in business-question order
 
@@ -78,3 +94,15 @@ On staging, use two companies and users with different source grants. Grant, acc
 If external AI is selected, give it authorized evidence and verified calculations. Test that instructions inside a supplier document cannot trigger actions or expose another source. **Platform exit:** each workflow in the agreed release scope has an owner, a reproducible answer, a permission test, published support limits and an accepted business result. Keep unselected integrations on the roadmap.
 
 **Your first handoff:** one approved period, the expected warehouse list, the line-level exports and the buyer’s existing reconciliation. Codex can independently work on the CI startup failure and synthetic document fixtures while the buyer prepares that packet.
+
+## Pilot record template
+
+Copy this blank form into the business's controlled workspace. Do not commit filled-in exports, reconciliations or sign-off records to this repository.
+
+- [ ] **Scope approved:** Close ID, inclusive dates, time zone, supplier(s), expected warehouses and receipt sources.
+- [ ] **Reference frozen:** Buyer, approval date, reference version, quantity units, materiality threshold and any timing targets.
+- [ ] **Coverage recorded:** For each warehouse/source, record the state above, source evidence and any missing date range or filter.
+- [ ] **Baseline and rerun saved:** Omni commit, mapping version, source versions, baseline export and post-review export.
+- [ ] **Line comparison complete:** Exact matches / checked lines; missing and extra lines; unresolved material differences; affected unknown balances; import time and staff minutes.
+- [ ] **Buyer decision:** Pass or blocked, reasons, accepted report version, and owner and next action for every unresolved item.
+- [ ] **Second close reproduced:** Close ID, independent operator, frozen commit and rules, and buyer decision. Required for local release, not for first-pilot sign-off.

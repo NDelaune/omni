@@ -20,6 +20,15 @@ def initialize(db):
         id INTEGER PRIMARY KEY, tenant TEXT NOT NULL, owner TEXT NOT NULL,
         name TEXT NOT NULL, name_key TEXT NOT NULL, UNIQUE(tenant,owner,name_key)
       );
+      CREATE TABLE IF NOT EXISTS inventory_store_access(
+        store_id INTEGER NOT NULL REFERENCES inventory_stores(id) ON DELETE CASCADE,
+        tenant TEXT NOT NULL, user TEXT NOT NULL,
+        role TEXT NOT NULL CHECK(role IN ('staff','manager')),
+        PRIMARY KEY(store_id,tenant,user),
+        FOREIGN KEY(tenant,user) REFERENCES accounts(tenant,user) ON DELETE CASCADE
+      );
+      CREATE INDEX IF NOT EXISTS inventory_access_user
+        ON inventory_store_access(tenant,user,store_id);
       CREATE TABLE IF NOT EXISTS inventory_batches(
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         store_id INTEGER NOT NULL REFERENCES inventory_stores(id) ON DELETE CASCADE,
@@ -57,9 +66,63 @@ def clean_text(value, *, label, limit, required=False):
 
 
 def stores(db, who):
+    tenant, user = who
     return [dict(r) for r in db.execute(
-        "SELECT id,name FROM inventory_stores WHERE tenant=? AND owner=? ORDER BY name_key", who
+        """SELECT s.id,s.name,CASE WHEN s.owner=? THEN 'owner' ELSE a.role END AS role
+           FROM inventory_stores s LEFT JOIN inventory_store_access a
+             ON a.store_id=s.id AND a.tenant=s.tenant AND a.user=?
+           WHERE s.tenant=? AND (s.owner=? OR a.role IS NOT NULL)
+           ORDER BY s.name_key,s.id""",
+        (user, user, tenant, user),
     )]
+
+
+def store_access(db, who, sid, write=False):
+    tenant, user = who
+    row = db.execute(
+        """SELECT s.id,s.name,CASE WHEN s.owner=? THEN 'owner' ELSE a.role END AS role
+           FROM inventory_stores s LEFT JOIN inventory_store_access a
+             ON a.store_id=s.id AND a.tenant=s.tenant AND a.user=?
+           WHERE s.id=? AND s.tenant=? AND (s.owner=? OR a.role IS NOT NULL)""",
+        (user, user, as_id(sid), tenant, user),
+    ).fetchone()
+    if row is None or (write and row["role"] not in {"owner", "staff"}):
+        raise PermissionError()
+    return dict(row)
+
+
+def list_store_access(db, who, sid):
+    site = owned_store(db, who, sid)
+    return [dict(r) for r in db.execute(
+        """SELECT user,role FROM inventory_store_access
+           WHERE store_id=? AND tenant=? ORDER BY user""",
+        (site["id"], who[0]),
+    )]
+
+
+def set_store_access(db, who, sid, user, role):
+    site = owned_store(db, who, sid)
+    user = clean_text(user, label="the existing account name", limit=128, required=True)
+    if role is not None and (not isinstance(role, str) or role not in {"staff", "manager"}):
+        raise ValueError("Choose Staff or Manager.")
+    if user == who[1]:
+        raise ValueError("The store owner already has access.")
+    if not db.execute(
+        "SELECT 1 FROM accounts WHERE tenant=? AND user=?", (who[0], user)
+    ).fetchone():
+        raise ValueError("Use an account already provisioned in this workspace.")
+    if role is None:
+        db.execute(
+            "DELETE FROM inventory_store_access WHERE store_id=? AND tenant=? AND user=?",
+            (site["id"], who[0], user),
+        )
+    else:
+        db.execute(
+            """INSERT INTO inventory_store_access(store_id,tenant,user,role) VALUES(?,?,?,?)
+               ON CONFLICT(store_id,tenant,user) DO UPDATE SET role=excluded.role""",
+            (site["id"], who[0], user, role),
+        )
+    return {"user": user, "role": role}
 
 
 def create_store(db, who, name):
@@ -69,14 +132,14 @@ def create_store(db, who, name):
         (*who, name.casefold()),
     ).fetchone()
     if old:
-        return dict(old)
+        return {**dict(old), "role": "owner"}
     if db.execute("SELECT count(*) FROM inventory_stores WHERE tenant=? AND owner=?", who).fetchone()[0] >= 200:
         raise ValueError("This workspace has reached its 200-store limit.")
     sid = db.execute(
         "INSERT INTO inventory_stores(tenant,owner,name,name_key) VALUES(?,?,?,?)",
         (*who, name, name.casefold()),
     ).lastrowid
-    return {"id": sid, "name": name}
+    return {"id": sid, "name": name, "role": "owner"}
 
 
 def owned_store(db, who, sid):
@@ -154,7 +217,7 @@ def status(quantity, reorder_at):
 
 
 def collect(db, who, body):
-    site = owned_store(db, who, body["store"])
+    site = store_access(db, who, body["store"], write=True)
     counted = count_date(body["counted_on"])
     source, cfg, table, headers = owned_table(db, who, body["source"])
     if body["version"] != source["head"]:
@@ -236,11 +299,13 @@ def save(db, who, body, now):
         raise ValueError("This store changed since preview. Preview the count again.")
     batches = db.execute(
         """SELECT COUNT(*) FROM inventory_batches b JOIN inventory_stores s ON b.store_id=s.id
-           WHERE s.tenant=? AND s.owner=?""", who
+           WHERE s.tenant=? AND s.owner=(SELECT owner FROM inventory_stores WHERE id=?)""",
+        (who[0], site["id"]),
     ).fetchone()[0]
     total = db.execute(
         """SELECT COUNT(*) FROM inventory_count_rows l JOIN inventory_batches b ON l.batch_id=b.id
-           JOIN inventory_stores s ON b.store_id=s.id WHERE s.tenant=? AND s.owner=?""", who
+           JOIN inventory_stores s ON b.store_id=s.id WHERE s.tenant=? AND s.owner=(SELECT owner FROM inventory_stores WHERE id=?)""",
+        (who[0], site["id"]),
     ).fetchone()[0]
     if batches >= 2000 or total + len(items) > 200_000:
         raise ValueError("The workspace has reached its inventory history limit.")
@@ -265,9 +330,32 @@ LATEST = """WITH ranked AS (
     JOIN sources s ON s.id=b.source_id WHERE b.store_id=?
   ), current AS (SELECT * FROM ranked WHERE rank=1)"""
 
+def redact_unshared_sources(db, who, records, history):
+    # Store assignments authorize saved counts, not source file ownership, grants, or originals.
+    source_ids = sorted({row["source_id"] for row in records + history})
+    if not source_ids:
+        return
+    marks = ",".join("?" for _ in source_ids)
+    allowed = {
+        row["id"] for row in db.execute(
+            f"""SELECT s.id FROM sources s
+                WHERE s.tenant=? AND s.id IN ({marks})
+                  AND (s.owner=? OR EXISTS(
+                    SELECT 1 FROM grants g WHERE g.source=s.id AND g.user=? AND g.accepted=1
+                  ))""",
+            (who[0], *source_ids, who[1], who[1]),
+        )
+    }
+    for row in records + history:
+        if row["source_id"] not in allowed:
+            row.update(source_id=None, source_version="", source="Restricted source")
+            if "location" in row:
+                row["location"] = ""
+
+
 
 def get_inventory(db, who, body):
-    site = owned_store(db, who, body["store"])
+    site = store_access(db, who, body["store"])
     query = clean_text(body.get("query", ""), label="a search", limit=120).lower()
     offset = body.get("offset", 0)
     if type(offset) is not int or not 0 <= offset <= 200_000:
@@ -294,6 +382,7 @@ def get_inventory(db, who, body):
       FROM inventory_batches b JOIN sources s ON s.id=b.source_id
       WHERE b.store_id=? ORDER BY b.counted_on DESC,b.id DESC LIMIT 20
       """, (site["id"],))]
+    redact_unshared_sources(db, who, records, history)
     return {"store": site, "summary": summary, "rows": records[:LIMIT],
             "offset": offset, "next_offset": offset + LIMIT if len(records) > LIMIT else None,
             "history": history}

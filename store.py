@@ -6,6 +6,7 @@ from contextlib import closing
 from datetime import UTC, datetime, timedelta
 
 import inventory
+import inventory_mappings
 from engine import report, validate
 
 
@@ -40,6 +41,7 @@ def initialize(path):
         CREATE TRIGGER IF NOT EXISTS forget_snapshots BEFORE DELETE ON sources BEGIN DELETE FROM snapshots WHERE id IN (SELECT snapshot FROM snapshot_inputs WHERE source=OLD.id); END;
         """)
         inventory.initialize(db)
+        inventory_mappings.initialize(db)
 
 
 def issue(db, tenant, user, *, ttl_days=None):

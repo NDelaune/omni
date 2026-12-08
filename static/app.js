@@ -476,6 +476,61 @@ async function sourceHistory(s) {
   );
 }
 
+function batchImporter() {
+  const file = input("", "file");
+  file.multiple = true;
+  file.accept = ".csv,.tsv,.xlsx,.docx,.pdf,.json,.xml";
+  const type = select([["", "Choose automatically"], ...catalogOrigins], "");
+  const collection = input();
+  collection.maxLength = 80;
+  const queued = box(""), results = box("");
+  const submit = btn("Import selected files", async () => {
+    const picked = Array.from(file.files);
+    if (!picked.length || picked.length > 20) throw Error("Choose 1 to 20 files.");
+    file.disabled = true;
+    type.disabled = true;
+    collection.disabled = true;
+    results.replaceChildren();
+    try {
+      for (const item of picked) {
+        const status = node("p", item.name + " · Importing…");
+        results.append(status);
+        try {
+          if (!item.size || item.size > 5 * 1024 * 1024) throw Error("Choose a nonempty file up to 5 MiB.");
+          const data = await new Promise((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onload = () => resolve(reader.result.split(",")[1]);
+            reader.onerror = () => reject(Error("File read failed."));
+            reader.readAsDataURL(item);
+          });
+          const result = await api("batch-import", {
+            name: item.name,
+            data,
+            catalog: { origin: type.value || (item.name.toLowerCase().endsWith(".xlsx") ? "excel" : "file"),
+                       collection: collection.value, tags: [] },
+          });
+          status.textContent = item.name + (result.status === "unchanged" ? " · Already imported" : " · Imported");
+        } catch (err) {
+          status.textContent = item.name + " · Not imported: " + err.message;
+          status.className = "alert";
+        }
+      }
+      await refresh();
+    } finally {
+      file.disabled = false;
+      type.disabled = false;
+      collection.disabled = false;
+    }
+  }, "accent");
+  file.onchange = () => {
+    queued.replaceChildren(...Array.from(file.files).slice(0, 20).map((f) => node("p", f.name)));
+  };
+  results.setAttribute("aria-live", "polite");
+  modal(node("h2", "Import several files"),
+    node("p", "Choose up to 20 files. Each becomes its own reference source. An existing file is never replaced by a batch import."),
+    field("Files to import", file), field("Source type", type), field("Collection (optional)", collection),
+    queued, submit, results);
+}
 function sources() {
   const searchInput = input(catalogFilter.search, "search");
   searchInput.placeholder = "File, collection, tag, or owner";
@@ -532,6 +587,7 @@ function sources() {
   return [
     title("Import catalog", "Keep files and database snapshots together. Reconciliation is optional.",
           box("actions", btn("Import source", importer, "accent"),
+              btn("Import several files", batchImporter),
               btn("Store inventory", () => navigate("Inventory")))),
     panel("Find imported sources",
       box("grid", field("Search catalog", searchInput), field("Source type", origin), field("Collection", collection)),
@@ -574,21 +630,93 @@ function addInventoryStore() {
     }, "accent"));
 }
 
+function manageStoreAccess(site) {
+  const user = input(), role = select([["staff", "Staff: save counts"], ["manager", "Manager: view counts"]], "staff");
+  user.maxLength = 128;
+  const listing = box("", node("p", "Loading assignments…"));
+  const show = async () => {
+    const { members } = await api("inventory-access-list", { store: site.id });
+    listing.replaceChildren(...members.map((m) => box("bar",
+      node("span", m.user + " · " + (m.role === "staff" ? "Staff" : "Manager")),
+      btn("Remove access for " + m.user, async () => {
+        await api("inventory-access", { store: site.id, user: m.user, role: null });
+        await show();
+      }),
+    )));
+    if (!members.length) listing.append(node("p", "No staff or managers assigned."));
+  };
+  modal(node("h2", "Store access · " + site.name),
+    node("p", "Use an account already created in this workspace. Staff can save counts. Managers can review counts for this store."),
+    field("Existing account name", user), field("Access", role),
+    btn("Save assignment", async () => {
+      await api("inventory-access", { store: site.id, user: user.value, role: role.value });
+      user.value = "";
+      await show();
+    }, "accent"), listing);
+  show().catch((e) => notice(e.message));
+}
+
+function stockReview(stores) {
+  const pick = select([["", "All my stores"], ...stores.map((s) => [String(s.id), s.name])], "");
+  const flag = select([["any", "All items needing review"], ["out", "Out of stock"], ["low", "Low stock"], ["overdue", "Overdue count"]], "any");
+  const days = input("7", "number");
+  days.min = "1";
+  days.max = "90";
+  const output = box("");
+  let generation = 0;
+  const run = async (offset = 0) => {
+    const id = ++generation;
+    const r = await api("stock-review", { store: pick.value ? Number(pick.value) : null,
+      flag: flag.value, days: Number(days.value), offset });
+    if (!output.isConnected || id !== generation) return;
+    output.replaceChildren(
+      box("metrics", metric("Out of stock", r.summary.out), metric("Low stock", r.summary.low),
+        metric("Overdue counts", r.summary.overdue)),
+      node("p", "Overdue means last counted on or before " + r.cutoff + ". One item can have more than one flag."),
+      ...(r.rows.length ? [grid(["Store", "Item code", "Item", "On hand", "Last count", "Review"],
+        r.rows.map((x) => [x.store, x.sku, x.item_name || "—", String(x.on_hand), x.counted_on,
+          [x.out && "Out of stock", x.low && "Low stock", x.overdue && "Overdue count"].filter(Boolean).join(" · ")]))
+      ] : [node("p", "No items match this review.")]),
+      box("actions",
+        ...(offset ? [btn("Previous page", () => run(Math.max(0, offset - 100)))] : []),
+        ...(r.next_offset != null ? [btn("Next page", () => run(r.next_offset))] : [])),
+    );
+  };
+  const refreshView = () => run().catch((e) => notice(e.message));
+  pick.onchange = flag.onchange = days.onchange = refreshView;
+  modal(node("h2", "Stock review"), node("p", "Review saved store counts. No messages or purchase orders are sent."),
+    box("grid", field("Store", pick), field("Show", flag), field("Overdue after days", days)), output);
+  refreshView();
+}
+
 function inventoryPage() {
   const area = box("", node("p", "Loading your stores…"));
   api("inventory-stores").then(({ stores }) => {
     if (!area.isConnected) return;
     if (!stores.length) {
       area.replaceChildren(panel("Start here",
-        node("p", "Add a store, then import a file with an item code and a quantity column."),
-        btn("Add your first store", addInventoryStore, "accent")));
+        node("p", state.shared ? "Ask your administrator to provision a store and assign your account."
+          : "Add a store, then import a file with an item code and a quantity column."),
+        ...(state.shared ? [] : [btn("Add your first store", addInventoryStore, "accent")])));
       return;
     }
     if (!stores.some((s) => s.id === selectedStore)) selectedStore = stores[0].id;
     const pick = select(stores.map((s) => [String(s.id), s.name]), String(selectedStore));
     const query = input("", "search"), attention = input("", "checkbox");
     query.placeholder = "Search item name or SKU";
-    const results = box("");
+    const results = box(""), storeActions = box("actions");
+    function drawActions() {
+      const site = stores.find((s) => s.id === Number(pick.value));
+      const canCount = site && ["owner", "staff"].includes(site.role);
+      storeActions.replaceChildren(
+        ...(canCount ? [btn("Import a count file", () => importer("Inventory"), "accent"),
+                        btn("Use an imported file", () => inventoryCount(site.id, site.name))] : []),
+        btn("Stock review", () => stockReview(stores)),
+        ...(site?.role === "owner" && state.shared ? [btn("Manage store access", () => manageStoreAccess(site))] : []),
+        ...(!state.shared ? [btn("Add another store", addInventoryStore)] : []),
+      );
+    }
+    drawActions();
     let generation = 0;
     let appliedQuery = "";
     let appliedAttention = false;
@@ -632,16 +760,16 @@ function inventoryPage() {
       appliedAttention = attention.checked;
       await load();
     };
-    pick.onchange = () => load().catch((e) => notice(e.message));
+    pick.onchange = () => {
+      drawActions();
+      load().catch((e) => notice(e.message));
+    };
     query.onkeydown = (e) => {
       if (e.key === "Enter") searchInventory().catch((err) => notice(err.message));
     };
     attention.onchange = () => searchInventory().catch((e) => notice(e.message));
     area.replaceChildren(
-      panel("Select a store", field("Store", pick),
-        box("actions", btn("Import a count file", () => importer("Inventory"), "accent"),
-            btn("Use an imported file", () => inventoryCount(Number(pick.value), pick.selectedOptions[0].text)),
-            btn("Add another store", addInventoryStore))),
+      panel("Select a store", field("Store", pick), storeActions),
       panel("Current inventory",
         node("p", "These are the latest saved counts, not live sales balances. Items missing from a file are not counted as zero."),
         box("grid", field("Find an item", query), field("Only low or out of stock", attention), btn("Search items", searchInventory)),
@@ -672,7 +800,7 @@ function inventoryCount(store, storeName, sourceId, presetDate, presetColumns) {
     const generation = ++nonce;
     mapper.replaceChildren();
     if (!file.value) return;
-    const d = await api("inventory-source", { source: Number(file.value) });
+    const d = await api("inventory-source", { source: Number(file.value), store });
     if (generation !== nonce || !mapper.isConnected) return;
     const selections = {};
     const choices = [["", "Not selected"], ...d.columns.map((s, k) => [String(k), s || "Column " + (k + 1)])];
@@ -681,9 +809,13 @@ function inventoryCount(store, storeName, sourceId, presetDate, presetColumns) {
       selections[key] = select(choices, chosen == null ? "" : String(chosen));
       mapper.append(field(label, selections[key]));
     }
+    const remember = input("", "checkbox");
+    if (d.saved_mapping) mapper.prepend(node("p", "Your saved column choices matched this file."));
+    mapper.append(field("Remember these columns for this store", remember));
     mapper.append(btn("Preview counts", async () => {
       const payload = {
         store, source: Number(file.value), counted_on: when.value, version: d.version,
+        remember_mapping: remember.checked,
         columns: Object.fromEntries(Object.entries(selections).map(([k, v]) =>
           [k, v.value === "" ? null : Number(v.value)])),
       };
@@ -703,7 +835,8 @@ function inventoryCount(store, storeName, sourceId, presetDate, presetColumns) {
             const result = await api("inventory-save", { ...payload, previous: p.previous });
             $("dialog").close();
             await refresh();
-            notice(result.duplicate ? "This count was already saved." : result.item_count + " item counts saved for " + p.store.name + ".");
+            const message = result.duplicate ? "This count was already saved." : result.item_count + " item counts saved for " + p.store.name + ".";
+            notice(message + (result.mapping_saved ? " Column choices remembered." : ""));
           }, "accent")),
       );
     }, "accent"));

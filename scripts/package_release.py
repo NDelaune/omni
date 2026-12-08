@@ -26,6 +26,7 @@ STATUS.md
 Start Omni.cmd
 analysis_tools.py
 app.py
+batch_import.py
 docs/FORMAT-QUALIFICATION.md
 docs/KEY-LIFECYCLE.md
 docs/LOCAL-RECOVERY.md
@@ -33,6 +34,9 @@ docs/RELEASE-CANDIDATE.md
 docs/SHARED-STAGING.md
 docs/STRUCTURED-IMPORT.md
 docs/STORE-INVENTORY.md
+docs/STORE-ACCESS.md
+docs/SQL-REFRESH.md
+docs/STORE-PILOT.md
 engine.py
 examples/ANSWER-KEY.md
 examples/pilot/README.md
@@ -47,11 +51,14 @@ examples/supplier-orders.csv
 examples/warehouse-receiving.xlsx
 extract.py
 inventory.py
+inventory_mappings.py
+stock_review.py
 pilot_compare.py
 requirements.txt
 scripts/package_release.py
 scripts/workspace_backup.py
 scripts/verify_candidate.py
+scripts/sql_refresh_runner.py
 sql_snapshot.py
 static/app.js
 static/index.html
@@ -61,7 +68,7 @@ store.py
 TEST_NAME = re.compile(r"tests/test_[A-Za-z0-9_]+\.py")
 REQUIRED = frozenset({
     "app.py", "engine.py", "store.py", "analysis_tools.py", "extract.py",
-    "sql_snapshot.py", "inventory.py", "Start Omni.cmd", "requirements.txt", "static/app.js",
+    "sql_snapshot.py", "inventory.py", "inventory_mappings.py", "stock_review.py", "batch_import.py", "Start Omni.cmd", "requirements.txt", "static/app.js",
     "static/index.html", "static/style.css", "tests/test_workspace.py",
     "examples/ANSWER-KEY.md", "examples/warehouse-receiving.xlsx",
     "examples/sales-export.csv", "examples/supplier-orders.csv",

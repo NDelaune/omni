@@ -16,7 +16,10 @@ from urllib.parse import quote, urlsplit
 
 from waitress import create_server
 
+import batch_import
 import inventory
+import inventory_mappings
+import stock_review
 import store
 from analysis_tools import export_book, pivot
 from engine import FIELDS, REQUIRED, validate_scope
@@ -297,20 +300,49 @@ class Application:
             if metadata is not None:
                 store.set_catalog_entry(db, who, store.head(db, who, name)["id"], metadata)
             return {"version": version}
+        if method == "POST" and path == "/api/batch-import":
+            return batch_import.publish_one(
+                db, who, b, parse_file=lambda name, data: parse(name, data, self.shared),
+                default_config=defaults, normalize_name=safe_name,
+            )
         db.execute("BEGIN IMMEDIATE" if method == "POST" else "BEGIN")
         if method == "GET" and path == "/api/inventory-stores":
             return {"stores": inventory.stores(db, who)}
         if method == "POST" and path == "/api/inventory-store":
+            if self.shared:
+                raise PermissionError()
             return inventory.create_store(db, who, b["name"])
         if method == "POST" and path == "/api/inventory-source":
-            return inventory.describe(db, who, b["source"])
+            described = inventory.describe(db, who, b["source"])
+            sid = b.get("store")
+            saved = None
+            if sid is not None:
+                inventory.store_access(db, who, sid, write=True)
+                saved = inventory_mappings.suggest(db, who, sid, described["columns"])
+            if saved is not None:
+                described["suggested"] = saved
+            return {**described, "saved_mapping": saved is not None}
+        if method == "POST" and path == "/api/inventory-access-list":
+            return {"members": inventory.list_store_access(db, who, b["store"])}
+        if method == "POST" and path == "/api/inventory-access":
+            inventory.set_store_access(db, who, b["store"], b["user"], b["role"])
+            return {"ok": True}
+        if method == "POST" and path == "/api/stock-review":
+            return stock_review.review(db, inventory.stores(db, who), b)
         if method == "POST" and path == "/api/inventory-preview":
             return inventory.preview(db, who, b)
         if method == "POST" and path == "/api/inventory-save":
+            remember = b.get("remember_mapping", False)
+            if type(remember) is not bool:
+                raise ValueError("Choose whether to remember the columns.")
             result = inventory.save(db, who, b, store.now())
+            if remember:
+                inventory.store_access(db, who, b["store"], write=True)
+                described = inventory.describe(db, who, b["source"])
+                inventory_mappings.save(db, who, b["store"], described["columns"], b["columns"])
             if not result["duplicate"]:
                 store.audit(db, who, "save-inventory-count", b["source"])
-            return result
+            return {**result, "mapping_saved": remember}
         if method == "POST" and path == "/api/inventory-list":
             return inventory.get_inventory(db, who, b)
         if method == "POST" and path == "/api/catalog-entry":
@@ -597,6 +629,8 @@ def main():
     keys = p.add_mutually_exclusive_group()
     keys.add_argument("--issue-key", nargs=2, metavar=("COMPANY", "USER"))
     keys.add_argument("--revoke-key", nargs=2, metavar=("COMPANY", "USER"))
+    keys.add_argument("--create-store", nargs=3, metavar=("COMPANY", "OWNER", "STORE"),
+                      help="Provision a store for an existing account from the server console.")
     p.add_argument("--key-ttl-days", type=int, help="New key lifetime (1–365 days; shared default 30).")
     p.add_argument("--no-browser", action="store_true")
     p.add_argument(
@@ -630,6 +664,18 @@ def main():
             if not store.revoke_key(db, *args.revoke_key):
                 p.error("No matching account.")
         print("Access key revoked. Workspace records were retained.")
+        return
+    if args.create_store:
+        company, owner, name = args.create_store
+        with contextlib.closing(store.connect(args.db)) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            if not db.execute("SELECT 1 FROM accounts WHERE tenant=? AND user=?", (company, owner)).fetchone():
+                p.error("Provision the owner account first.")
+            try:
+                inventory.create_store(db, (company, owner), name)
+            except ValueError as exc:
+                p.error(str(exc))
+        print("Store ready. Its owner can assign access from Inventory.")
         return
     server = create_server(
         app,

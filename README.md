@@ -29,6 +29,8 @@ Open **Store inventory**, add a store, and choose a count file. Preview the item
 - **Microsoft Excel:** Import an `.xlsx` workbook directly, select the sheet or range to use, and inspect other supported tables in the retained file. Omni does not need Excel installed or a Microsoft account to read that file. Legacy `.xls` is not supported.
 - **SQL:** An administrator can bring in an approved read-only SQLite or PostgreSQL view as a CSV snapshot. The snapshot appears under **SQL snapshot** and retains source record keys; it is not a live mirror of the database. SQLite is exercised in the synthetic tests; live PostgreSQL qualification is separate. See [SQL snapshots](#approved-sql-snapshots).
 
+**Import several files** queues up to 20 independent reference imports and reports the result for each. Repeating identical bytes is a no-op; a different file with the same name is not overwritten. Use the single-file flow for explicit mapping or replacement.
+
 Use **Collection** for a workstream (for example, Receiving or Monthly Close), and **Tags** for flexible labels (for example, October and East). Catalog labels/options are private to each workspace user and don't change file history. Only currently accessible sources appear. Reimport under the same name to publish a version, or enter a different name in the import dialog to keep sources side by side. **Version history** lists up to 100 stored revisions, including the active version, and lets you download the original bytes. This is a versioned import workspace, not an unbounded data warehouse.
 
 ## Open the local edition
@@ -118,6 +120,8 @@ Issue each key through a private administrative channel. A key grants that user'
 The owner grants read access from **Sources → Manage**. The recipient selects the offered source before it affects their calculations. Revocation is evaluated server-side for joins, raw records, previews, original-file download, reports, snapshots and exports. The browser retains what it has already displayed. A previously downloaded file remains with the recipient. Grants include historical versions of that source while active.
 
 ## Approved SQL snapshots
+
+For recurring snapshots, see [scheduled read-only refresh](docs/SQL-REFRESH.md). Its operator config and last-run status stay outside GitHub. No refresh job runs until an administrator configures a schedule.
 
 An operator places a JSON manifest on the server and runs `python sql_snapshot.py manifest.json --db /private/omni/team.sqlite3`. The owner must already exist in Omni. The source connection opens a preselected view in a read-only transaction with time and row limits. Rows must have unique non-null keys. The first-party snapshot is a CSV representation. Database-native types and SQL NULL need application-specific mappings where an empty string has business significance.
 

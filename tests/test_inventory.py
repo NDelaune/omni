@@ -110,3 +110,39 @@ class Inventory(unittest.TestCase):
         self.fx.call("grant", {"id": bad["source"], "user": "reader"})
         self.fx.call("accept", {"id": bad["source"]}, key=self.fx.reader)
         self.fx.call("inventory-source", {"source": bad["source"]}, key=self.fx.reader, status=403)
+
+    def test_item_history_preserves_real_snapshots(self):
+        site, other = self.open_store("History"), self.open_store("Different")
+        old = self.source("history-oct.csv", "00007,Pad,4,5\n")
+        new = self.source("history-nov.csv", "00007,Pad,0,5\n")
+        missing = self.source("history-mid.csv", "00018,Pen,3,2\n")
+        self.save(site, new, "2026-11-01")
+        self.save(site, old, "2026-10-01")  # backdated import
+        self.save(site, missing, "2026-10-15")
+        self.save(other, old, "2026-12-01")
+        report = self.fx.call("inventory-item-history", {"store": site, "sku": "00007"})
+        self.assertEqual([(r["counted_on"], r["on_hand"]) for r in report["rows"]],
+                         [("2026-11-01", 0), ("2026-10-01", 4)])
+        self.assertEqual(report["rows"][0]["status"], "out")
+        self.assertFalse(report["has_older"])
+        self.assertEqual(self.fx.call("inventory-item-history", {"store": site, "sku": "7"})["rows"], [])
+        self.fx.call("inventory-item-history", {"store": site, "sku": ""}, status=400)
+        self.fx.call("inventory-item-history", {"store": site, "sku": "00007"}, key=self.fx.reader, status=403)
+        self.fx.call("inventory-item-history", {"store": site, "sku": "00007"}, key=self.fx.outsider, status=403)
+
+    def test_item_history_limit_and_same_day_order(self):
+        site = self.open_store("Limit test")
+        ref = self.source("history-many.csv", "00007,Pad,4,5\n")
+        with contextlib.closing(store.connect(self.fx.db)) as db, db:
+            for i in range(101):
+                batch = db.execute(
+                    """INSERT INTO inventory_batches(store_id,source_id,source_version,counted_on,recorded_at,import_key)
+                       VALUES(?,?,?,?,?,?)""",
+                    (site, ref["source"], ref["version"], "2026-11-01", "2026-11-01", str(i)),
+                ).lastrowid
+                db.execute("INSERT INTO inventory_count_rows VALUES(?,?,?,?,?,?)",
+                           (batch, "00007", "Pad", i, 5, "Row 1"))
+        report = self.fx.call("inventory-item-history", {"store": site, "sku": "00007"})
+        self.assertTrue(report["has_older"])
+        self.assertEqual(len(report["rows"]), 100)
+        self.assertEqual([r["on_hand"] for r in report["rows"]], list(range(100, 0, -1)))

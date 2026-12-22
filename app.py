@@ -345,6 +345,8 @@ class Application:
             return {**result, "mapping_saved": remember}
         if method == "POST" and path == "/api/inventory-list":
             return inventory.get_inventory(db, who, b)
+        if method == "POST" and path == "/api/inventory-item-history":
+            return inventory.item_history(db, who, b)
         if method == "POST" and path == "/api/catalog-entry":
             return store.set_catalog_entry(db, who, b["id"], b["catalog"])
         if method == "GET" and (m := re.fullmatch(r"/api/catalog-history/([0-9]{1,19})", path)):

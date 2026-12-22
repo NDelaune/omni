@@ -110,3 +110,21 @@ class InventoryRoles(unittest.TestCase):
         after = self.fx.call("inventory-list", {"store": self.site}, key=self.manager_key)
         self.assertEqual(after["rows"][0]["on_hand"], 4)
         self.assertIsNone(after["rows"][0]["source_id"])
+
+    def test_item_history_access_and_private_source(self):
+        self.grant(self.owner, self.staff[1], "staff")
+        self.grant(self.owner, self.manager[1], "manager")
+        src = self.source(self.fx.reader, "private-history.csv")
+        b = self.payload(src)
+        self.fx.call("inventory-save", {**b, "previous": self.fx.call("inventory-preview", b, key=self.fx.reader)["previous"]}, key=self.fx.reader)
+        body = {"store": self.site, "sku": "0007"}
+        for key in (self.fx.owner, self.fx.reader, self.manager_key):
+            row = self.fx.call("inventory-item-history", body, key=key)["rows"][0]
+            self.assertEqual(row["on_hand"], 4)
+            self.assertNotIn("source_id", row)
+            self.assertNotIn("source", row)
+            self.assertNotIn("location", row)
+        self.fx.call("inventory-item-history", {**body, "store": self.other}, key=self.manager_key, status=403)
+        self.fx.call("inventory-item-history", body, key=self.fx.outsider, status=403)
+        self.grant(self.owner, self.staff[1], None)
+        self.fx.call("inventory-item-history", body, key=self.fx.reader, status=403)

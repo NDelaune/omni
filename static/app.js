@@ -820,6 +820,36 @@ function stockReview(stores) {
   refreshView();
 }
 
+async function showItemHistory(site, sku, stillCurrent) {
+  const { rows, has_older } = await api("inventory-item-history", {store: site.id, sku});
+  if (!stillCurrent()) return;
+  const latest = rows[0], previous = rows[1];
+  const change = previous ? latest.on_hand - previous.on_hand : null;
+  const difference = change === null ? "Not enough counts" :
+    change === 0 ? "No change" : (change > 0 ? "+" : "") + change;
+  modal(
+    node("h2", site.name + " / " + sku + " count history"),
+    node("p", latest ? latest.item_name || sku : "No saved counts for this item."),
+    node("p", "Saved count snapshots only. Dates without counts are unknown; no sales, transfers or live balances are inferred."),
+    ...(latest ? [
+      box("metrics", metric("Latest saved count", latest.on_hand),
+        metric("Change from previous count", difference),
+        metric("Latest count date", latest.counted_on)),
+      node("p", previous ? "Compared with the prior saved snapshot on " + previous.counted_on + ". Multiple counts on the same day appear in newest-saved order." :
+        "Save another count before comparing stock changes."),
+      node("p", has_older ? "Showing the latest 100 saved counts; older snapshots also exist." : "All saved counts, newest counted date first."),
+      grid(["Counted on", "Quantity", "Relative count", "Status", "Saved at"], rows.map((r) => {
+        const bar = node("meter");
+        bar.min = 0;
+        bar.max = Math.max(1, ...rows.map((snapshot) => snapshot.on_hand));
+        bar.value = r.on_hand;
+        bar.setAttribute("aria-label", r.counted_on + ": " + r.on_hand + " counted");
+        return [r.counted_on, String(r.on_hand), bar, inventoryLabels[r.status], r.recorded_at];
+      })),
+    ] : []),
+  );
+}
+
 function inventoryPage() {
   const area = box("", node("p", "Loading your stores…"));
   api("inventory-stores").then(({ stores }) => {
@@ -867,12 +897,14 @@ function inventoryPage() {
         node("p", summary.latest_count_date ? "Latest count date: " + summary.latest_count_date
           : "No counts saved yet. Import a count file to get started."),
         ...(rows.length ? [grid(
-          ["Item code", "Item", "On hand", "Status", "Counted on"],
+          ["Item code", "Item", "On hand", "Status", "Counted on", "History"],
           rows.map((r) => [
             r.sku, r.item_name || "—", String(r.on_hand),
             node("span", inventoryLabels[r.status], "badge " +
               (r.status === "out" ? "short" : r.status === "low" ? "review" : "complete")),
             r.counted_on,
+            btn("View history", () => showItemHistory(report.store, r.sku,
+              () => area.isConnected && request === generation)),
           ]),
         )] : [node("p", summary.items ? "No items match this filter." : "Items will appear here after you save a count.")]),
         box("actions",

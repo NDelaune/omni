@@ -386,3 +386,21 @@ def get_inventory(db, who, body):
     return {"store": site, "summary": summary, "rows": records[:LIMIT],
             "offset": offset, "next_offset": offset + LIMIT if len(records) > LIMIT else None,
             "history": history}
+
+
+def item_history(db, who, body):
+    """Return the most recent saved snapshots for one item, never a live balance."""
+    site = store_access(db, who, body["store"])
+    sku = clean_text(body["sku"], label="an item code", limit=120, required=True)
+    # No source metadata is necessary for trend review; store roles may read
+    # the counts but do not automatically have access to the original files.
+    rows = [dict(r) for r in db.execute("""
+      SELECT b.counted_on,b.recorded_at,l.item_name,l.on_hand,l.reorder_at
+      FROM inventory_batches b JOIN inventory_count_rows l ON l.batch_id=b.id
+      WHERE b.store_id=? AND l.sku=?
+      ORDER BY b.counted_on DESC,b.id DESC LIMIT ?
+      """, (site["id"], sku, LIMIT + 1))]
+    for row in rows:
+        row["status"] = status(row["on_hand"], row["reorder_at"])
+    return {"store": site, "sku": sku, "rows": rows[:LIMIT],
+            "has_older": len(rows) > LIMIT}

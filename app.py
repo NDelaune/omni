@@ -21,6 +21,7 @@ import inventory
 import inventory_mappings
 import stock_review
 import store
+import work_assistant
 from analysis_tools import export_book, pivot
 from engine import FIELDS, REQUIRED, validate_scope
 from extract import MAX_FILE
@@ -306,6 +307,12 @@ class Application:
                 default_config=defaults, normalize_name=safe_name,
             )
         db.execute("BEGIN IMMEDIATE" if method == "POST" else "BEGIN")
+        if method == "GET" and path == "/api/work-assistant":
+            return work_assistant.board(db, who)
+        if method == "POST" and path == "/api/work-assistant/propose":
+            return work_assistant.propose(db, who, b)
+        if method == "POST" and path == "/api/work-assistant/decide":
+            return work_assistant.decide(db, who, b)
         if method == "GET" and path == "/api/inventory-stores":
             return {"stores": inventory.stores(db, who)}
         if method == "POST" and path == "/api/inventory-store":

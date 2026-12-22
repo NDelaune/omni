@@ -7,6 +7,7 @@ from datetime import UTC, datetime, timedelta
 
 import inventory
 import inventory_mappings
+import work_assistant
 from engine import report, validate
 
 
@@ -42,6 +43,7 @@ def initialize(path):
         """)
         inventory.initialize(db)
         inventory_mappings.initialize(db)
+        work_assistant.initialize(db)
 
 
 def issue(db, tenant, user, *, ttl_days=None):

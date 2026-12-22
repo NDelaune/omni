@@ -56,6 +56,7 @@ const tabs = [
   "Cross-reference",
   "Exceptions",
   "Reports",
+  "Work assistant",
 ];
 let state,
   active = tabs[0],
@@ -173,8 +174,71 @@ function render() {
     "Cross-reference": cross,
     Exceptions: exceptions,
     Reports: reports,
+    "Work assistant": workAssistantPage,
   }[active]();
   $("#page").replaceChildren(...content);
+}
+function workAssistantPage() {
+  const root = box("", node("p", "Loading workflow board..."));
+  let busy = false;
+  const steps = (template) => {
+    const list = node("ol");
+    for (const description of template.steps) list.append(node("li", description));
+    return list;
+  };
+  async function loadBoard() {
+    const board = await api("work-assistant");
+    if (!root.isConnected) return;
+    const templates = new Map(board.templates.map((t) => [t.id, t]));
+    const choice = select(board.templates.map((t) => [t.id, t.label]), "daily");
+    const preview = box("", steps(templates.get(choice.value)));
+    choice.onchange = () => preview.replaceChildren(steps(templates.get(choice.value)));
+    const prepare = btn("Prepare for review", async () => {
+      await api("work-assistant/propose", { template: choice.value });
+      await loadBoard();
+      notice("Workflow prepared. Review it before running.");
+    });
+    function review(job, template) {
+      async function decide(decision) {
+        if (busy) return;
+        busy = true;
+        try {
+          const result = await api("work-assistant/decide", { id: job.id, decision });
+          if (!root.isConnected) return;
+          await loadBoard();
+          if (result.status === "completed") {
+            modal(node("h2", template.label), node("p", "Read-only results for your current access. These results are not saved to the task board."),
+              ...result.sections.map((section) =>
+                panel(section.label, grid(["Metric", "Result"], Object.entries(section.metrics)))));
+          } else {
+            $("dialog").close();
+            notice(result.status === "stale"
+              ? "Your evidence or access changed. Prepare a new workflow for review."
+              : "Workflow denied.");
+          }
+        } finally {
+          busy = false;
+        }
+      }
+      modal(node("h2", "Review " + template.label), steps(template),
+        node("p", "Only these fixed, read-only steps will run against your current permissions. Changed inputs invalidate this proposal."),
+        box("actions", btn("Approve and run", () => decide("approve")), btn("Deny", () => decide("deny"))));
+    }
+    root.replaceChildren(
+      panel("Prepare a workflow", field("Workflow", choice), preview, prepare),
+      panel("Approval board", node("p", "Pending tasks appear first. Recent decisions remain in the board; results are not retained."),
+        board.jobs.length ? grid(["Task", "Workflow", "Status", "Created", "Updated", "Action"],
+          board.jobs.map((job) => [
+            job.id, templates.get(job.template)?.label || job.template, job.status,
+            date(job.created), date(job.updated),
+            job.status === "pending" && templates.has(job.template)
+              ? btn("Review", () => review(job, templates.get(job.template)))
+              : "",
+          ])) : node("p", "No workflows prepared yet.")),
+    );
+  }
+  loadBoard().catch((error) => root.isConnected && root.replaceChildren(node("p", error.message, "alert")));
+  return [title("Work assistant", "Prepare, approve and run scoped operations reviews without external AI or data transfer."), root];
 }
 function evidence(items) {
   return items.map((e) => {

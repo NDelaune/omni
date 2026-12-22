@@ -64,10 +64,11 @@ static/app.js
 static/index.html
 static/style.css
 store.py
+work_assistant.py
 """.strip().splitlines())
 TEST_NAME = re.compile(r"tests/test_[A-Za-z0-9_]+\.py")
 REQUIRED = frozenset({
-    "app.py", "engine.py", "store.py", "analysis_tools.py", "extract.py",
+    "app.py", "engine.py", "store.py", "work_assistant.py", "analysis_tools.py", "extract.py",
     "sql_snapshot.py", "inventory.py", "inventory_mappings.py", "stock_review.py", "batch_import.py", "Start Omni.cmd", "requirements.txt", "static/app.js",
     "static/index.html", "static/style.css", "tests/test_workspace.py",
     "examples/ANSWER-KEY.md", "examples/warehouse-receiving.xlsx",

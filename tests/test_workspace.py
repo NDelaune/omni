@@ -5,7 +5,9 @@ import json
 import tempfile
 import unittest
 import zipfile
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from threading import Barrier
 
 import app
 import store
@@ -51,6 +53,69 @@ class Workspace(unittest.TestCase):
     def sample(self):
         self.call("sample", {})
         return self.call("workspace")
+
+    def test_work_assistant_routes_and_access(self):
+        self.assertEqual(len(self.call("work-assistant")["templates"]), 4)
+        self.call("work-assistant", key="invalid-key", status=403)
+        job = self.call("work-assistant/propose", {"template": "daily"})
+        self.assertEqual(job["status"], "pending")
+        self.assertEqual(self.call("work-assistant", key=self.reader)["jobs"], [])
+        decision = {"id": job["id"], "decision": "approve"}
+        self.call("work-assistant/decide", decision, self.reader, status=403)
+        result = self.call("work-assistant/decide", decision)
+        self.assertEqual(result["status"], "completed")
+        self.assertEqual(len(result["sections"]), 3)
+        self.call("work-assistant/decide", decision, status=400)
+        self.assertNotIn("sections", self.call("work-assistant")["jobs"][0])
+        self.call("work-assistant/propose", {"template": "shell"}, status=400)
+
+    def test_work_assistant_rejects_changed_evidence(self):
+        job = self.call("work-assistant/propose", {"template": "catalog"})
+        self.sample()
+        result = self.call("work-assistant/decide", {"id": job["id"], "decision": "approve"})
+        self.assertEqual(result["status"], "stale")
+        self.assertNotIn("sections", result)
+
+    def test_work_assistant_request_boundaries_and_new_source(self):
+        self.call("work-assistant", host="not-localhost", status=403)
+        job = self.call("work-assistant/propose", {"template": "catalog"})
+        with contextlib.closing(store.connect(self.db)) as db, db:
+            table = {"name": "CSV", "hidden": False, "rows": [
+                {"values": ["sku"], "excluded": ""},
+                {"values": ["ABC"], "excluded": ""}]}
+            store.publish(db, ("acme", "owner"), "new.csv", b"sku\nABC", [table],
+                          {"role": "reference", "table": "CSV", "columns": {},
+                           "header": 0, "end": 2}, None)
+        decision = {"id": job["id"], "decision": "approve"}
+        self.assertEqual(self.call("work-assistant/decide", decision)["status"], "stale")
+        other = self.call("work-assistant/propose", {"template": "catalog"}, self.reader)
+        with contextlib.closing(store.connect(self.db)) as db, db:
+            store.revoke_key(db, "acme", "reader")
+        self.call("work-assistant/decide", {"id": other["id"], "decision": "approve"},
+                  self.reader, status=403)
+
+    def test_work_assistant_concurrent_decision(self):
+        job = self.call("work-assistant/propose", {"template": "catalog"})
+        payload = json.dumps({"id": job["id"], "decision": "approve"}).encode()
+        gate = Barrier(2, timeout=10)
+
+        def approve():
+            env = {"HTTP_HOST": "localhost", "HTTP_AUTHORIZATION": "Bearer " + self.owner,
+                   "PATH_INFO": "/api/work-assistant/decide", "REQUEST_METHOD": "POST",
+                   "CONTENT_TYPE": "application/json", "CONTENT_LENGTH": str(len(payload)),
+                   "wsgi.input": io.BytesIO(payload)}
+            status = []
+            gate.wait()
+            result = json.loads(b"".join(self.api(env, lambda s, h: status.append(int(s[:3])))))
+            return status[0], result
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            responses = list(pool.map(lambda _: approve(), range(2)))
+        self.assertEqual(sorted(code for code, _ in responses), [200, 400])
+        self.assertEqual(next(body for code, body in responses if code == 200)["status"], "completed")
+        with contextlib.closing(store.connect(self.db)) as db:
+            count = db.execute("SELECT count(*) FROM audit WHERE action='work-assistant-completed'").fetchone()[0]
+        self.assertEqual(count, 1)
 
     def test_three_file_acceptance_and_reimport(self):
         w = self.sample()

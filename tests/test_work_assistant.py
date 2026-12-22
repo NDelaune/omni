@@ -2,6 +2,7 @@
 import contextlib
 import tempfile
 import unittest
+from datetime import date, timedelta
 from pathlib import Path
 
 import inventory
@@ -136,6 +137,49 @@ class WorkAssistant(unittest.TestCase):
             self.assertEqual(len(assistant.board(reopened, self.owner)["jobs"]), assistant.MAX_PENDING)
         self.decide(jobs[0], decision="deny")
         self.assertEqual(self.proposal(template="catalog")["status"], "pending")
+
+    def test_populated_review_matches_business_engines(self):
+        def publish_table(name, role, headers, records, **config):
+            rows = [{"values": row, "excluded": "", "location": str(i), "formulas": {}}
+                    for i, row in enumerate([headers, *records], 1)]
+            mapping = {h: i for i, h in enumerate(headers)} if role != "reference" else {}
+            table = {"name": "CSV", "hidden": False, "rows": rows}
+            cfg = {"role": role, "table": "CSV", "header": 0, "end": len(rows),
+                   "columns": mapping, **config}
+            raw = "\n".join(",".join(row["values"]) for row in rows).encode()
+            version = store.publish(self.db, self.owner, name, raw, [table], cfg, None)
+            return store.head(self.db, self.owner, name)["id"], version
+
+        with self.db:
+            headers = ["supplier", "po", "line", "sku", "quantity", "unit"]
+            publish_table("orders.csv", "orders", headers,
+                          [["Vendor", "PO1", "1", "ABC", "10", "each"]])
+            publish_table("receipts.csv", "receipts", headers + ["event"],
+                          [["Vendor", "PO1", "1", "ABC", "6", "each", "R1"]], complete=True)
+            site = inventory.create_store(self.db, self.owner, "North")
+            source, version = publish_table("counts.csv", "reference",
+                                            ["sku", "quantity", "reorder_at"],
+                                            [["ABC", "0", "3"], ["DEF", "2", "3"], ["GHI", "10", "3"]])
+            body = {"store": site["id"], "source": source, "version": version,
+                    "counted_on": (date.today() - timedelta(days=8)).isoformat(),
+                    "columns": {"sku": 0, "quantity": 1, "name": None, "reorder_at": 2}}
+            prev = inventory.preview(self.db, self.owner, body)
+            inventory.save(self.db, self.owner, {**body, "previous": prev["previous"]}, store.now())
+        result = self.decide(self.proposal())["sections"]
+        self.assertEqual(result[0]["metrics"]["Accessible sources"], 3)
+        self.assertEqual(result[1]["metrics"]["Order lines"], 1)
+        self.assertEqual(result[1]["metrics"]["Short"], 1)
+        self.assertEqual(result[1]["metrics"]["Receipt coverage confirmed"], "Yes")
+        self.assertEqual(result[2]["metrics"]["Items reviewed"], 3)
+        self.assertEqual(result[2]["metrics"]["Out of stock"], 1)
+        self.assertEqual(result[2]["metrics"]["Low stock"], 1)
+        self.assertEqual(result[2]["metrics"]["Overdue counts"], 3)
+        job = self.proposal(template="inventory")
+        with self.db:
+            new_body = {**body, "counted_on": date.today().isoformat()}
+            prev = inventory.preview(self.db, self.owner, new_body)
+            inventory.save(self.db, self.owner, {**new_body, "previous": prev["previous"]}, store.now())
+        self.assertEqual(self.decide(job)["status"], "stale")
 
 
 if __name__ == "__main__":

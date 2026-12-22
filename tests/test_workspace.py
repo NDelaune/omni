@@ -52,6 +52,28 @@ class Workspace(unittest.TestCase):
         self.call("sample", {})
         return self.call("workspace")
 
+    def test_work_assistant_routes_and_access(self):
+        self.assertEqual(len(self.call("work-assistant")["templates"]), 4)
+        self.call("work-assistant", key="invalid-key", status=403)
+        job = self.call("work-assistant/propose", {"template": "daily"})
+        self.assertEqual(job["status"], "pending")
+        self.assertEqual(self.call("work-assistant", key=self.reader)["jobs"], [])
+        decision = {"id": job["id"], "decision": "approve"}
+        self.call("work-assistant/decide", decision, self.reader, status=403)
+        result = self.call("work-assistant/decide", decision)
+        self.assertEqual(result["status"], "completed")
+        self.assertEqual(len(result["sections"]), 3)
+        self.call("work-assistant/decide", decision, status=400)
+        self.assertNotIn("sections", self.call("work-assistant")["jobs"][0])
+        self.call("work-assistant/propose", {"template": "shell"}, status=400)
+
+    def test_work_assistant_rejects_changed_evidence(self):
+        job = self.call("work-assistant/propose", {"template": "catalog"})
+        self.sample()
+        result = self.call("work-assistant/decide", {"id": job["id"], "decision": "approve"})
+        self.assertEqual(result["status"], "stale")
+        self.assertNotIn("sections", result)
+
     def test_three_file_acceptance_and_reimport(self):
         w = self.sample()
         before = w["report"]

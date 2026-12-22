@@ -1,0 +1,84 @@
+{
+  "nodes": [
+    {
+      "id": "0000000000000001",
+      "type": "text",
+      "x": 0,
+      "y": 0,
+      "width": 280,
+      "height": 132,
+      "text": "Start here\nChoose Open store inventory",
+      "color": "6"
+    },
+    {
+      "id": "0000000000000002",
+      "type": "text",
+      "x": 340,
+      "y": 0,
+      "width": 280,
+      "height": 132,
+      "text": "Choose your store\nConfirm the correct location",
+      "color": "6"
+    },
+    {
+      "id": "0000000000000003",
+      "type": "text",
+      "x": 680,
+      "y": 0,
+      "width": 280,
+      "height": 132,
+      "text": "Check your file\nPreview item codes and quantities",
+      "color": "6"
+    },
+    {
+      "id": "0000000000000004",
+      "type": "text",
+      "x": 1020,
+      "y": 0,
+      "width": 280,
+      "height": 132,
+      "text": "Save counts\nConfirm the store and date",
+      "color": "4"
+    },
+    {
+      "id": "0000000000000005",
+      "type": "text",
+      "x": 1360,
+      "y": 0,
+      "width": 280,
+      "height": 132,
+      "text": "Check current inventory\nOnly included items change",
+      "color": "6"
+    }
+  ],
+  "edges": [
+    {
+      "id": "0000000000000064",
+      "fromNode": "0000000000000001",
+      "fromSide": "right",
+      "toNode": "0000000000000002",
+      "toSide": "left"
+    },
+    {
+      "id": "0000000000000065",
+      "fromNode": "0000000000000002",
+      "fromSide": "right",
+      "toNode": "0000000000000003",
+      "toSide": "left"
+    },
+    {
+      "id": "0000000000000066",
+      "fromNode": "0000000000000003",
+      "fromSide": "right",
+      "toNode": "0000000000000004",
+      "toSide": "left"
+    },
+    {
+      "id": "0000000000000067",
+      "fromNode": "0000000000000004",
+      "fromSide": "right",
+      "toNode": "0000000000000005",
+      "toSide": "left"
+    }
+  ]
+}

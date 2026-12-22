@@ -49,6 +49,7 @@ const select = (options, value) => {
 const date = (s) => (s ? new Date(s).toLocaleString() : "Not supplied");
 const qty = (v) => (v == null ? "Unknown" : String(v));
 const tabs = [
+  "Home",
   "Sources",
   "Inventory",
   "Reconciliation",
@@ -56,7 +57,9 @@ const tabs = [
   "Cross-reference",
   "Exceptions",
   "Reports",
+  "Help",
 ];
+const tabLabels = { Home: "Start here", Sources: "My files", Inventory: "Store inventory", Reconciliation: "Check orders", Explore: "Find information", "Cross-reference": "Match item codes", Exceptions: "Fix issues", Reports: "Reports", Help: "Help & practice" };
 let state,
   active = tabs[0],
   filter = "All",
@@ -130,9 +133,19 @@ function grid(headers, rows) {
 }
 function modal(...content) {
   $("#modal").replaceChildren(...content);
+  const heading = $("#modal h2");
+  if (heading) {
+    heading.id = "dialog-title";
+    $("dialog").removeAttribute("aria-label");
+    $("dialog").setAttribute("aria-labelledby", "dialog-title");
+  } else {
+    $("dialog").removeAttribute("aria-labelledby");
+    $("dialog").setAttribute("aria-label", "Omni details");
+  }
   if (!$("dialog").open) $("dialog").showModal();
 }
 $("#close").onclick = () => $("dialog").close();
+$(".skip-link").onclick = (event) => { event.preventDefault(); $("#page").focus(); };
 function title(name, desc, ...actions) {
   return box(
     "top",
@@ -155,17 +168,24 @@ async function navigate(tab) {
   notice("");
   $("#page").replaceChildren();
   await refresh();
+  $("#page").focus();
 }
 function render() {
   $("#identity").textContent = state.tenant + " · " + state.user;
   $("#edition").textContent = state.shared
     ? "Shared workspace"
     : "Local edition";
-  $("#crumb").textContent = "Workspace / " + active;
+  $("#crumb").textContent = tabLabels[active];
   $("nav").replaceChildren(
-    ...tabs.map((t) => btn(t, () => navigate(t), active === t ? "active" : "")),
+    ...tabs.map((t) => {
+      const b = btn(tabLabels[t], () => navigate(t), active === t ? "active" : "");
+      if (t === active) b.setAttribute("aria-current", "page");
+      return b;
+    }),
   );
   const content = {
+    Home: homePage,
+    Help: helpPage,
     Reconciliation: dashboard,
     Sources: sources,
     Inventory: inventoryPage,
@@ -175,6 +195,63 @@ function render() {
     Reports: reports,
   }[active]();
   $("#page").replaceChildren(...content);
+}
+function countSteps() {
+  const steps = node("ol", null, "steps");
+  for (const [label, detail] of [
+    ["Choose your store", "Pick the store where you counted the items."],
+    ["Check your file", "Choose a spreadsheet and preview the item codes and quantities."],
+    ["Save counts", "Check the store and date before saving. Missing items stay unchanged."],
+  ]) {
+    const item = node("li");
+    item.append(node("strong", label), node("span", detail));
+    steps.append(item);
+  }
+  return steps;
+}
+function taskCard(label, detail, action, primary = false) {
+  return box("task-card" + (primary ? " task-primary" : ""),
+    node("h2", label), node("p", detail),
+    btn(label, action, primary ? "accent" : ""));
+}
+function homePage() {
+  return [
+    title("Welcome to Omni", "Choose what you want to do. You do not need to know SQL or work with databases."),
+    box("task-grid",
+      taskCard("Open store inventory", "Record stock counts, find items and check what is running low.", () => navigate("Inventory"), true),
+      taskCard("Import a file", "Keep your spreadsheets and approved exports together in one place.", () => navigate("Sources")),
+      taskCard("Find information", "Search files that you have access to.", () => navigate("Explore")),
+    ),
+    box("panel getting-started",
+      node("h2", "Taking inventory? Three steps."),
+      countSteps(),
+      node("p", "Nothing is added to your inventory until you save the reviewed counts."),
+      btn("Show me how", () => navigate("Help"))),
+    box("panel",
+      node("h2", "Working with purchase orders?"),
+      node("p", "Check orders, investigate missing information and open reports using the menu. These tools are separate from store counts."),
+      btn("Check orders", () => navigate("Reconciliation"))),
+  ];
+}
+function helpPage() {
+  return [
+    title("Help & practice", "Start with a small spreadsheet and learn at your own pace."),
+    panel("How to record stock", countSteps(),
+      btn("Open store inventory", () => navigate("Inventory"), "accent")),
+    panel("What should my spreadsheet look like?",
+      node("p", "These are example items, not real inventory. Keep item codes as text so their leading zeros are preserved."),
+      grid(["Item code", "Item name", "Quantity on hand"], [["00042", "Cable ties", "12"], ["00071", "Labels", "0"]]),
+      node("p", "A zero means you counted none. An item missing from your file does not mean zero."),
+      node("p", "If you are training, use a separate test workspace and fictional data, not your store's real records.")),
+    panel("What do these words mean?",
+      node("p", "Item code (SKU): the number or barcode that identifies your product."),
+      node("p", "Preview: see what Omni will use before you save."),
+      node("p", "Low stock: a count at or below the item's chosen low-stock level."),
+      node("p", "Reference file: a file you keep and search without using it for purchasing calculations.")),
+    panel("Need to find a saved file?",
+      node("p", "Choose My files, then enter a name in the search box. You can inspect records or download a copy of the original file you can access."),
+      btn("Open my files", () => navigate("Sources"))),
+  ];
 }
 function evidence(items) {
   return items.map((e) => {
@@ -289,7 +366,7 @@ function dashboard() {
   const top = title(
     "Purchase reconciliation",
     "Compare supplier orders with warehouse receipts.",
-    btn("Import source", importer, "accent"),
+    btn("Import a file", importer, "accent"),
   );
   if (!state.sources.length)
     return [
@@ -585,11 +662,11 @@ function sources() {
   searchInput.oninput = origin.onchange = collection.onchange = draw;
   draw();
   return [
-    title("Import catalog", "Keep files and database snapshots together. Reconciliation is optional.",
-          box("actions", btn("Import source", importer, "accent"),
+    title("My files", "Add a spreadsheet or approved export, or find a file you already saved.",
+          box("actions", btn("Import a file", importer, "accent"),
               btn("Import several files", batchImporter),
               btn("Store inventory", () => navigate("Inventory")))),
-    panel("Find imported sources",
+    panel("Find a file",
       box("grid", field("Search catalog", searchInput), field("Source type", origin), field("Collection", collection)),
       count),
     ...state.invitations.map((s) =>
@@ -778,7 +855,8 @@ function inventoryPage() {
     return load();
   }).catch((e) => { if (area.isConnected) area.replaceChildren(node("p", e.message, "alert")); });
   return [
-    title("Store inventory", "Choose a store, preview your counts, then save."),
+    title("Store inventory", "Choose a store, check your counts, then save.", btn("Help with inventory", () => navigate("Help"))),
+    box("panel getting-started", countSteps()),
     area,
   ];
 }
@@ -1435,7 +1513,7 @@ function importer(returnTab = "Sources") {
     "accent",
   );
   modal(
-    node("h2", "Import source"),
+    node("h2", "Choose a file to import"),
     node(
       "p",
       "CSV, TSV, XLSX, DOCX, text PDF, JSON, and XML · up to 5 MiB. Download an authorized AWS Quick export before importing. SQL snapshots can be imported by the administrator or uploaded from an approved export.",
@@ -1458,7 +1536,7 @@ function mapping(source, preview, returnTab = "Sources") {
     tables[0].name,
   );
   const role = select(
-    Object.keys(preview.required).map((k) => [k, k]),
+    Object.keys(preview.required).map((k) => [k, ({ reference: "Keep as a reference file", orders: "Purchase orders", receipts: "Received goods", sales: "Sales records" })[k] || k]),
     "reference",
   );
   const header = input("1", "number"),
@@ -1518,32 +1596,33 @@ function mapping(source, preview, returnTab = "Sources") {
   };
   role.onchange = header.onchange = refreshMap;
   refreshMap();
+  const advanced = node("details", null, "import-options");
+  advanced.append(node("summary", "Optional file settings"),
+    box("grid",
+      field("How will you use this file?", role),
+      field("Row with column names (first 50 populated rows)", header),
+      field("Last populated row to include", end)),
+    labels.controls,
+    node("p", "For receipts and sales, use a unique transaction line identifier. Hidden rows and labeled subtotals are excluded."),
+    box("grid", area),
+    field("Reporting period, warehouses and export filters", coverage),
+    receiptPanel);
+  if (preview.base || returnTab !== "Inventory") advanced.open = true;
   modal(
-    node("h2", "Map " + source.name),
+    node("h2", "Check " + source.name),
     node(
       "p",
       preview.base
         ? "This import will replace your active version of this filename."
-        : "Choose a table and confirm the record identifiers.",
+        : returnTab === "Inventory"
+          ? "Check that the item codes and counts look right. If your file has extra title rows or a different layout, open Optional file settings."
+          : "Choose the sheet or table and check your file settings.",
     ),
-    box(
-      "grid",
-      field("Table", tp),
-      field("Record type", role),
-      field("Header (populated row index, first 50)", header),
-      field("Final populated row index", end),
-    ),
+    field("Sheet or table", tp),
     sample,
-    labels.controls,
-    node(
-      "p",
-      "For receipts and sales, map event to a stable, supplier-unique transaction LINE identifier. Hidden rows and labeled subtotals are excluded.",
-    ),
-    box("grid", area),
-    field("Reporting period, warehouses and export filters", coverage),
-    receiptPanel,
+    advanced,
     btn(
-      "Publish source",
+      "Save file to Omni",
       async () => {
         const columns = {};
         for (const [f, c] of Object.entries(controls))

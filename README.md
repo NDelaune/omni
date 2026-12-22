@@ -6,6 +6,10 @@ In the included example, the purchase order for Northline Supply lists **10 case
 
 Omni is a working pilot. The local edition runs in your browser on one computer. The shared edition uses the same calculations and adds company accounts and source sharing. The example uses synthetic records. Validation against a real purchasing close and deployment on a production server are still pending. [Delivery status and roadmap](STATUS.md)
 
+## New to Omni?
+
+Start on the **Start here** screen. Open **Store inventory**, **My files**, or **Find information**. **Help & practice** explains the three-step count workflow. The [quick start](docs/OMNI-QUICK-START.md) and [Obsidian training canvas](docs/OMNI-TRAINING-FLOW.canvas) are optional training materials.
+
 ## What you can do in each workspace
 
 | Workspace | What you can do |
@@ -45,7 +49,7 @@ python3 -m venv .venv
 .venv/bin/python app.py
 ```
 
-Select **Load example workspace** in an empty workspace, or choose **Import source** for your own files. To keep a pilot period separate from the demonstration, start with `python app.py --db /path/to/pilot.sqlite3`. A local workspace trusts the operating-system account running it.
+Open **My files** and select **Load example workspace** in an empty training workspace, or choose **Import a file** for your own files. To keep a pilot period separate from the demonstration, start with `python app.py --db /path/to/pilot.sqlite3`. A local workspace trusts the operating-system account running it.
 
 ## Reproduce the acceptance result
 

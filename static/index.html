@@ -8,6 +8,7 @@
     <script src="/app.js" defer></script>
   </head>
   <body>
+    <a class="skip-link" href="#page">Skip to main content</a>
     <aside>
       <div class="brand">
         <span class="mark" aria-hidden="true">◒</span> Omni
@@ -21,9 +22,9 @@
         ><span id="edition">Omni</span>
       </header>
       <div id="message" role="status"></div>
-      <section id="page"></section>
+      <section id="page" tabindex="-1"></section>
     </main>
-    <dialog>
+    <dialog aria-labelledby="dialog-title">
       <div id="modal"></div>
       <button id="close">Close</button>
     </dialog>

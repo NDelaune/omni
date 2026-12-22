@@ -10,6 +10,8 @@ Omni is a working pilot. The local edition runs in your browser on one computer.
 
 Start on the **Start here** screen. Open **Store inventory**, **My files**, or **Find information**. **Help & practice** explains the three-step count workflow. The [quick start](docs/OMNI-QUICK-START.md) and [Obsidian training canvas](docs/OMNI-TRAINING-FLOW.canvas) are optional training materials.
 
+**Today's actions** shows inventory and file issues at a glance. The smart import assistant explains column matches and asks you to check changed layouts. In Store inventory, **View history** shows actual saved counts and changes for each item. [Store workflow guide](docs/STORE-WORKFLOW.md).
+
 ## What you can do in each workspace
 
 | Workspace | What you can do |

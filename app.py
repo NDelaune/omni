@@ -316,12 +316,21 @@ class Application:
             described = inventory.describe(db, who, b["source"])
             sid = b.get("store")
             saved = None
+            layout = "new"
             if sid is not None:
                 inventory.store_access(db, who, sid, write=True)
                 saved = inventory_mappings.suggest(db, who, sid, described["columns"])
+                if saved is not None:
+                    layout = "matched"
+                elif inventory_mappings.has_template(db, who, sid):
+                    layout = "changed"
             if saved is not None:
                 described["suggested"] = saved
-            return {**described, "saved_mapping": saved is not None}
+            elif layout == "changed":
+                # Do not silently replace a previously approved mapping with
+                # guesses based on similar-looking headings.
+                described["suggested"] = dict.fromkeys(inventory.ALIASES)
+            return {**described, "saved_mapping": saved is not None, "layout": layout}
         if method == "POST" and path == "/api/inventory-access-list":
             return {"members": inventory.list_store_access(db, who, b["store"])}
         if method == "POST" and path == "/api/inventory-access":

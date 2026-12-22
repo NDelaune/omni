@@ -84,6 +84,15 @@ def save(db, who, store_id, headers, columns):
     return dict(columns)
 
 
+def has_template(db, who, store_id):
+    """Signal when a private saved layout exists, even if it no longer matches."""
+    scope = _scope(db, who, store_id)
+    return db.execute(
+        "SELECT 1 FROM inventory_mappings WHERE store_id=? AND tenant=? AND user=?",
+        scope,
+    ).fetchone() is not None
+
+
 def suggest(db, who, store_id, headers):
     """Resolve the private template or return None if any mapped heading changed."""
     scope = _scope(db, who, store_id)

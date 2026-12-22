@@ -947,7 +947,7 @@ function inventoryPage() {
   ];
 }
 
-function inventoryCount(store, storeName, sourceId, presetDate, presetColumns) {
+function inventoryCount(store, storeName, sourceId, presetDate, presetColumns, presetVersion) {
   const eligible = state.sources.filter((s) => s.owner === state.user && !["Pages", "Paragraphs"].includes(s.config.table));
   if (!eligible.length) {
     modal(node("h2", "Import a count file first"),
@@ -967,16 +967,42 @@ function inventoryCount(store, storeName, sourceId, presetDate, presetColumns) {
     const d = await api("inventory-source", { source: Number(file.value), store });
     if (generation !== nonce || !mapper.isConnected) return;
     const selections = {};
-    const choices = [["", "Not selected"], ...d.columns.map((s, k) => [String(k), s || "Column " + (k + 1)])];
+    const restoring = presetColumns && Number(file.value) === sourceId && d.version === presetVersion;
+    const columnName = (i) => "Column " + (i + 1) + ": " + (d.columns[i] || "(no heading)");
+    const choices = [["", "Not selected"], ...d.columns.map((_, k) => [String(k), columnName(k)])];
+    mapper.append(node("h3", "Column check"));
+    mapper.append(node("p", restoring
+      ? "Your previous choices are shown for review."
+      : d.saved_mapping
+      ? "Your saved column choices matched this file. Please check them again before saving."
+      : d.layout === "changed"
+      ? "Your saved layout no longer matches. Nothing was selected automatically. Choose the columns again."
+      : "Omni recognizes some familiar column headings. Check these suggestions and choose any missing columns."));
     for (const [key, label] of Object.entries(inventoryFieldLabels)) {
-      const chosen = (presetColumns && Number(file.value) === sourceId ? presetColumns[key] : d.suggested[key]);
+      const chosen = restoring ? presetColumns[key] : d.suggested[key];
       selections[key] = select(choices, chosen == null ? "" : String(chosen));
-      mapper.append(field(label, selections[key]));
+      const candidates = d.column_candidates[key] || [];
+      const hint = node("small", restoring ? "Previous choice; review it."
+        : d.saved_mapping ? (chosen == null ? "Not used in your saved layout." : "Matched your approved layout.")
+        : candidates.length > 1 ? "Several possible headings: " + candidates.map(columnName).join("; ") + ". Choose the correct column yourself."
+        : d.layout === "changed" ? "Layout changed; select the correct column, or leave optional fields blank."
+        : chosen != null ? "Recognized heading: " + columnName(chosen) + "."
+        : (key === "sku" || key === "quantity") ? "Needs review: no recognized heading. Select a column."
+        : "Optional; no recognized heading.");
+      const control = field(label, selections[key]);
+      control.append(hint);
+      selections[key].onchange = () => { hint.textContent = "Your choice; check it against the spreadsheet."; };
+      mapper.append(control);
     }
+    mapper.append(node("p", "Keep item codes as text in Excel to preserve leading zeros (for example, 00007). Omni cannot restore zeros already lost in the spreadsheet."));
     const remember = input("", "checkbox");
-    if (d.saved_mapping) mapper.prepend(node("p", "Your saved column choices matched this file."));
-    mapper.append(field("Remember these columns for this store", remember));
+    mapper.append(field("Remember these columns for this store after I save my counts", remember));
     mapper.append(btn("Preview counts", async () => {
+      const chosen = Object.values(selections).map((v) => v.value).filter((v) => v !== "");
+      if (!selections.sku.value || !selections.quantity.value)
+        throw Error("Choose the item code and quantity columns first.");
+      if (new Set(chosen).size !== chosen.length)
+        throw Error("Choose a different spreadsheet column for each field.");
       const payload = {
         store, source: Number(file.value), counted_on: when.value, version: d.version,
         remember_mapping: remember.checked,
@@ -994,7 +1020,7 @@ function inventoryCount(store, storeName, sourceId, presetDate, presetColumns) {
         ])),
         ...(p.item_count > p.sample.length ? [node("p", "Showing first " + p.sample.length + " of " + p.item_count + " items.")] : []),
         node("p", "Only the listed items are updated. A zero must be written explicitly in the file."),
-        box("actions", btn("Back to columns", () => inventoryCount(store, storeName, payload.source, payload.counted_on, payload.columns)),
+        box("actions", btn("Back to columns", () => inventoryCount(store, storeName, payload.source, payload.counted_on, payload.columns, payload.version)),
           btn("Save counts", async () => {
             const result = await api("inventory-save", { ...payload, previous: p.previous });
             $("dialog").close();
@@ -1007,7 +1033,7 @@ function inventoryCount(store, storeName, sourceId, presetDate, presetColumns) {
   };
   file.onchange = () => showColumns().catch((e) => notice(e.message));
   modal(node("h2", "Log a count · " + storeName),
-        node("p", "Choose the file and confirm which columns hold the item code and quantity."),
+        node("p", "Choose your spreadsheet, review the recognized headings, and preview the counts before saving."),
         field("Imported file", file), field("Date counted", when), mapper);
   showColumns().catch((e) => notice(e.message));
 }
@@ -1578,7 +1604,7 @@ function importer(returnTab = "Sources") {
     async () => {
       const selected = file.files[0];
       if (!selected || selected.size > 5 * 1024 * 1024)
-        throw Error("Select a file up to 5 MiB.");
+        throw Error("Choose a file smaller than or equal to 5 MB, then try again.");
       const data = await new Promise((res, rej) => {
         const reader = new FileReader();
         reader.onload = () => res(reader.result.split(",")[1]);

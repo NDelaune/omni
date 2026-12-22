@@ -173,19 +173,27 @@ def owned_table(db, who, sid):
     return source, cfg, table, first["values"]
 
 
-def infer(headers):
+def column_candidates(headers):
+    """Exact known heading aliases only; no guessing from cell values."""
     normalized = [re.sub(r"[^a-z0-9]", "", s.casefold()) for s in headers]
-    result = {}
-    for field, alternatives in ALIASES.items():
-        candidates = [i for i, h in enumerate(normalized) if h in alternatives]
-        result[field] = candidates[0] if len(candidates) == 1 else None
-    return result
+    return {
+        field: [i for i, h in enumerate(normalized) if h in alternatives]
+        for field, alternatives in ALIASES.items()
+    }
+
+
+def infer(headers):
+    return {
+        field: candidates[0] if len(candidates) == 1 else None
+        for field, candidates in column_candidates(headers).items()
+    }
 
 
 def describe(db, who, sid):
     source, _, _, headers = owned_table(db, who, sid)
     return {"name": source["name"], "version": source["head"],
-            "columns": headers, "suggested": infer(headers)}
+            "columns": headers, "suggested": infer(headers),
+            "column_candidates": column_candidates(headers)}
 
 
 def count_date(value):
@@ -244,8 +252,14 @@ def collect(db, who, body):
             if sku in seen:
                 raise ValueError("An item code appears twice in this store count.")
             label = clean_text(val("name"), label="an item name", limit=180)
-            quantity = whole_count(val("quantity"))
-            reorder_at = whole_count(val("reorder_at"), optional=True)
+            try:
+                quantity = whole_count(val("quantity"))
+            except ValueError as exc:
+                raise ValueError("Quantity must be a whole number of zero or more. Check the selected quantity column.") from exc
+            try:
+                reorder_at = whole_count(val("reorder_at"), optional=True)
+            except ValueError as exc:
+                raise ValueError("Low-stock threshold must be a whole number of zero or more, or blank.") from exc
         except ValueError as exc:
             raise ValueError(f"{row['location']}: {exc}") from exc
         seen.add(sku)

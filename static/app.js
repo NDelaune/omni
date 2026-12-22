@@ -1054,6 +1054,13 @@ function inventoryCount(store, storeName, sourceId, presetDate, presetColumns, p
       };
       const p = await api("inventory-preview", payload);
       if (!mapper.isConnected || generation !== nonce) return;
+      const warnings = p.quality_warnings || [];
+      const reviewed = input("", "checkbox");
+      const reviewPanel = box("panel",
+        node("h3", "Please double-check this count"),
+        ...warnings.map((w) => node("p", w.message)),
+        field("I reviewed the warnings and confirm this count is intentional.", reviewed),
+      );
       modal(node("h2", "Review counts for " + p.store.name),
         node("p", p.item_count + " items · " + p.counted_on + " · " + p.file),
         node("p", p.out + " out of stock · " + p.low + " low stock" +
@@ -1063,9 +1070,14 @@ function inventoryCount(store, storeName, sourceId, presetDate, presetColumns, p
         ])),
         ...(p.item_count > p.sample.length ? [node("p", "Showing first " + p.sample.length + " of " + p.item_count + " items.")] : []),
         node("p", "Only the listed items are updated. A zero must be written explicitly in the file."),
+        ...(warnings.length ? [reviewPanel] : []),
         box("actions", btn("Back to columns", () => inventoryCount(store, storeName, payload.source, payload.counted_on, payload.columns, payload.version)),
           btn("Save counts", async () => {
-            const result = await api("inventory-save", { ...payload, previous: p.previous });
+            if (warnings.length && !reviewed.checked)
+              throw Error("Please review the highlighted warnings and check the confirmation box before saving.");
+            const result = await api("inventory-save", { ...payload, previous: p.previous,
+              quality_acknowledged: warnings.length ? reviewed.checked : false,
+              quality_receipt: p.quality_receipt });
             $("dialog").close();
             await refresh();
             const message = result.duplicate ? "This count was already saved." : result.item_count + " item counts saved for " + p.store.name + ".";

@@ -354,6 +354,8 @@ class Application:
                 inventory_mappings.save(db, who, b["store"], described["columns"], b["columns"])
             if not result["duplicate"]:
                 store.audit(db, who, "save-inventory-count", b["source"])
+                if result.get("quality_reviewed"):
+                    store.audit(db, who, "acknowledge-inventory-quality-warning", b["source"])
             return {**result, "mapping_saved": remember}
         if method == "POST" and path == "/api/inventory-list":
             return inventory.get_inventory(db, who, b)

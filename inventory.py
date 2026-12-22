@@ -1,11 +1,15 @@
 """Store inventory count snapshots in Omni's SQLite workspace."""
 import hashlib
+import hmac
+import secrets
 import json
 import re
 from datetime import date, timedelta
 
 MAX_BATCH_ROWS = 5000
 LIMIT = 100
+# Process-local signing key: restart deliberately invalidates warning receipts.
+_WARNING_KEY = secrets.token_bytes(32)
 ALIASES = {
     "sku": {"sku", "itemid", "itemcode", "productcode", "barcode", "upc"},
     "name": {"name", "item", "itemname", "product", "productname", "description"},
@@ -288,11 +292,62 @@ def recent_for_skus(db, store_id):
     )}
 
 
+def quality_review(db, who, body, site, source, counted, columns, items, previous):
+    """Compare eligible store counts without treating omitted items as zero.
+
+    A signed receipt binds warning acknowledgement to the same operator, store,
+    source revision, mapped rows, count date and observed baseline. The server
+    recomputes it under the existing write transaction before any insertion.
+    """
+    current = [dict(row) for row in db.execute(
+        LATEST + " SELECT sku,on_hand,counted_on,recorded_at,source_id,source_version "
+        "FROM current ORDER BY sku", (site["id"],),
+    )]
+    included = {row["sku"]: row for row in items}
+    warnings = []
+    # Only flag omission for a count at least as recent as all observations.
+    # Historic counts and ordinary small partial counts are legitimate.
+    omitted = len(current) - sum(row["sku"] in included for row in current)
+    if len(current) >= 10 and omitted * 2 > len(current) and counted >= max(row["counted_on"] for row in current):
+        warnings.append({
+            "code": "many_omitted",
+            "message": f"This file omits {omitted} of {len(current)} previously observed items. "
+                       "This may be a deliberate partial count. Omitted items will stay unchanged. "
+                       "Check that you selected the right store and file.",
+        })
+    swings = []
+    for old in current:
+        new = included.get(old["sku"])
+        if new is None or counted < old["counted_on"]:
+            continue
+        delta = abs(new["on_hand"] - old["on_hand"])
+        # A percentage alone would flag ordinary changes such as 1 -> 2.
+        if delta >= 50 and delta * 100 >= old["on_hand"] * 75:
+            swings.append((old["sku"], old["on_hand"], new["on_hand"]))
+    if swings:
+        example = "; ".join(f"{sku}: {old} to {new}" for sku, old, new in swings[:3])
+        warnings.append({
+            "code": "large_quantity_change",
+            "message": f"{len(swings)} selected item(s) have a large quantity change "
+                       f"(at least 50 units and 75% of the previous count). {example}. "
+                       "A large adjustment can be correct; check the quantities before saving.",
+        })
+    if not warnings:
+        return warnings, None
+    exact = json.dumps([who, site, source["id"], source["head"], counted,
+                        columns, body.get("remember_mapping", False), items, previous, current, warnings],
+                       sort_keys=True, separators=(",", ":")).encode()
+    receipt = hmac.new(_WARNING_KEY, exact, hashlib.sha256).hexdigest()
+    return warnings, receipt
+
+
 def preview(db, who, body):
-    site, source, counted, _, items = collect(db, who, body)
+    site, source, counted, columns, items = collect(db, who, body)
     recent = recent_for_skus(db, site["id"])
+    previous = last_batch(db, site["id"])
+    warnings, receipt = quality_review(db, who, body, site, source, counted, columns, items, previous)
     return {"store": site, "file": source["name"], "counted_on": counted,
-            "previous": last_batch(db, site["id"]),
+            "previous": previous, "quality_warnings": warnings, "quality_receipt": receipt,
             "item_count": len(items), "out": sum(r["status"] == "out" for r in items),
             "low": sum(r["status"] == "low" for r in items),
             "historical": sum(recent.get(r["sku"], "") > counted for r in items),
@@ -311,6 +366,13 @@ def save(db, who, body, now):
         return {"batch": previous_row["id"], "item_count": len(items), "duplicate": True}
     if type(body.get("previous")) is not int or body["previous"] != last_batch(db, site["id"]):
         raise ValueError("This store changed since preview. Preview the count again.")
+    warnings, receipt = quality_review(db, who, body, site, source, counted, columns, items, body["previous"])
+    supplied = body.get("quality_receipt")
+    if warnings or supplied is not None or body.get("quality_acknowledged") is True:
+        if (not warnings or body.get("quality_acknowledged") is not True or not isinstance(supplied, str)
+                or len(supplied) != 64 or not supplied.isascii()
+                or not hmac.compare_digest(supplied, receipt)):
+            raise ValueError("Review the import quality warnings and acknowledge them for this exact preview before saving. Preview again if the file changed.")
     batches = db.execute(
         """SELECT COUNT(*) FROM inventory_batches b JOIN inventory_stores s ON b.store_id=s.id
            WHERE s.tenant=? AND s.owner=(SELECT owner FROM inventory_stores WHERE id=?)""",
@@ -333,7 +395,8 @@ def save(db, who, body, now):
            VALUES(?,?,?,?,?,?)""",
         [(batch, r["sku"], r["item_name"], r["on_hand"], r["reorder_at"], r["location"]) for r in items],
     )
-    return {"batch": batch, "item_count": len(items), "duplicate": False}
+    return {"batch": batch, "item_count": len(items), "duplicate": False,
+            "quality_reviewed": [warning["code"] for warning in warnings]}
 
 
 LATEST = """WITH ranked AS (

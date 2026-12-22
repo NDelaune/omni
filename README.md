@@ -12,6 +12,8 @@ Start on the **Start here** screen. Open **Store inventory**, **My files**, or *
 
 **Today's actions** shows inventory and file issues at a glance. The smart import assistant explains column matches and asks you to check changed layouts. In Store inventory, **View history** shows actual saved counts and changes for each item. [Store workflow guide](docs/STORE-WORKFLOW.md).
 
+New practice business controls: an import quality review gate, read-only discrepancy detective, and cross-store balancing suggestions. [Business controls guide](docs/BUSINESS-CONTROLS.md).
+
 ## What you can do in each workspace
 
 | Workspace | What you can do |

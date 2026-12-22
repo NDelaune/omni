@@ -18,6 +18,7 @@ from waitress import create_server
 
 import batch_import
 import inventory
+import inventory_discrepancy
 import inventory_mappings
 import stock_review
 import stock_balance
@@ -361,6 +362,8 @@ class Application:
             return inventory.get_inventory(db, who, b)
         if method == "POST" and path == "/api/inventory-item-history":
             return inventory.item_history(db, who, b)
+        if method == "POST" and path == "/api/inventory-discrepancy":
+            return inventory_discrepancy.reconcile(db, who, b)
         if method == "POST" and path == "/api/catalog-entry":
             return store.set_catalog_entry(db, who, b["id"], b["catalog"])
         if method == "GET" and (m := re.fullmatch(r"/api/catalog-history/([0-9]{1,19})", path)):

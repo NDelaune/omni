@@ -19,3 +19,21 @@ Try the [fake count spreadsheet data](../examples/inventory/counts.csv) in a tes
 ## Where the SQL data lives
 
 Omni adds `inventory_stores`, `inventory_batches`, and `inventory_count_rows` to its existing SQLite workspace database. Each batch records the store, count date, and source revision; item rows retain original row references. One operator can track multiple stores. In local mode, store lists and counts belong to that account. In shared mode an administrator provisions stores, and the owner assigns [staff or managers](STORE-ACCESS.md) using individual accounts. Warehouse transfers and automatic inventory notifications are not part of this version. Omni does not write back to source databases or require staff to know SQL. Back up the whole database with the [local recovery tool](LOCAL-RECOVERY.md).
+
+
+### Investigate an inventory discrepancy
+
+Open **Store inventory**, choose the store, then select **View history** beside an item and **Investigate discrepancy**. Pick two distinct saved count dates and a previously imported Reference file. The dialog shows the store ID for the movement file.
+
+Import a full visible table with literal values, headers on the first row and no hidden, subtotal, formula, or excluded rows. Use exactly these six columns, in this order:
+
+- \`store_id\`: the numeric Omni store ID
+- \`sku\`: exact text, including any leading zeros
+- \`movement_date\`: YYYY-MM-DD
+- \`movement_id\`: unique nonblank event ID within the entire file (repeated IDs block the result)
+- \`kind\`: receipt, sale, transfer_in, transfer_out, return_in, or return_out
+- \`quantity\`: unsigned whole number (including explicit zero), max 1,000,000,000
+
+At most 5,000 movement rows are supported. An independent movement export with complete, non-overlapping evidence is required; Omni cannot establish completeness by examining the counts. Review only the selected store and item. Confirm both coverage for the exact interval and that neither count date had movement: the snapshots are dated, not timed, so boundary-day transactions or multiple counts on either date make the final variance unknown. Changes to the file version, invalid rows, negative expected stock, missing snapshots, or insufficient confirmation also block the result.
+
+Receipt, transfer_in and return_in add units; sale, transfer_out and return_out subtract units. Only dated movements strictly between the opening and closing count dates contribute. Expected closing = opening saved count + signed movement total. Variance = actual saved closing count - expected closing count. A positive variance is more stock than expected; a negative variance is less; neither establishes a cause. Zero movements are accepted only with confirmed complete evidence. Trace rows and file version are shown to authorized users; store access does not grant access to private movement source files. This is a read-only comparison, not a live stock feed or a stock adjustment.

@@ -863,6 +863,57 @@ function stockReview(stores) {
   refreshView();
 }
 
+function investigateDiscrepancy(site, sku, rows) {
+  const dates = [...new Set(rows.map((r) => r.counted_on))].sort();
+  const sources = state.sources.filter((s) => s.config.role === "reference");
+  const datesOptions = dates.map((d) => [d, d]);
+  const opening = select(datesOptions, dates.at(-2)), closing = select(datesOptions, dates.at(-1));
+  const source = select([["", "Choose a Reference file"], ...sources.map((s) => [String(s.id), s.name])], "");
+  const complete = input("", "checkbox"), boundaries = input("", "checkbox");
+  const result = box("");
+  let generation = 0;
+  for (const control of [opening, closing, source, complete, boundaries]) {
+    control.onchange = () => {
+      generation++;
+      result.replaceChildren();
+      if ([opening, closing, source].includes(control)) {
+        complete.checked = false;
+        boundaries.checked = false;
+      }
+    };
+  }
+  modal(
+    node("h2", "Investigate discrepancy: " + site.name + " / " + sku),
+    node("p", "Store ID for the evidence file: " + site.id + ". Count changes alone do not prove a shortage or sales."),
+    node("p", "Import a full Reference file with exact columns store_id, sku, movement_date, movement_id, kind, quantity. Use ISO dates, unique movement IDs, whole unsigned quantities, and kinds receipt, sale, transfer_in, transfer_out, return_in or return_out."),
+    field("Opening count date", opening), field("Closing count date", closing),
+    field("Movement evidence", source),
+    field("I confirm complete, non-overlapping movement evidence for this store, item and interval.", complete),
+    field("I confirm no movements occurred on either count date.", boundaries),
+    btn("Compare counts", async () => {
+      const selected = sources.find((s) => String(s.id) === source.value);
+      if (!selected) throw Error("Choose an imported Reference file.");
+      const request = ++generation;
+      const reply = await api("inventory-discrepancy", {store: site.id, sku, source: selected.id,
+        version: selected.version, opening_date: opening.value, closing_date: closing.value,
+        complete: complete.checked, boundaries_clear: boundaries.checked});
+      if (!result.isConnected || generation !== request) return;
+      result.replaceChildren(
+        node("p", "Evidence: " + reply.source.name + " / version " + reply.source.version.slice(0, 12)),
+        box("metrics", metric("Opening counted", qty(reply.opening)), metric("Net movements", qty(reply.net_movement)),
+          metric("Expected closing", qty(reply.expected)), metric("Actual closing", qty(reply.actual)),
+          metric("Variance (actual - expected)", qty(reply.variance))),
+        ...(reply.reasons.length ? reply.reasons.map((reason) => node("p", reason, "alert")) : [
+          node("p", "Variance is a comparison of saved snapshots and supplied evidence, not a live balance or established cause."),
+          ...(reply.trace.length ? [grid(["Date", "Movement ID", "Kind", "Quantity", "Signed", "Source row"],
+            reply.trace.map((r) => [r.date, r.movement_id, r.kind, String(r.quantity), String(r.signed), r.location]))] :
+            [node("p", "No matching movements in the confirmed complete interval.")]),
+        ]),
+      );
+    }, "accent"), result,
+  );
+}
+
 async function showItemHistory(site, sku, stillCurrent) {
   const { rows, has_older } = await api("inventory-item-history", {store: site.id, sku});
   if (!stillCurrent()) return;
@@ -880,6 +931,8 @@ async function showItemHistory(site, sku, stillCurrent) {
         metric("Latest count date", latest.counted_on)),
       node("p", previous ? "Compared with the prior saved snapshot on " + previous.counted_on + ". Multiple counts on the same day appear in newest-saved order." :
         "Save another count before comparing stock changes."),
+      ...([...new Set(rows.map((r) => r.counted_on))].length >= 2
+        ? [btn("Investigate discrepancy", () => investigateDiscrepancy(site, sku, rows))] : []),
       node("p", has_older ? "Showing the latest 100 saved counts; older snapshots also exist." : "All saved counts, newest counted date first."),
       grid(["Counted on", "Quantity", "Relative count", "Status", "Saved at"], rows.map((r) => {
         const bar = node("meter");

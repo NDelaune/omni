@@ -20,6 +20,7 @@ import batch_import
 import inventory
 import inventory_mappings
 import stock_review
+import stock_balance
 import store
 from analysis_tools import export_book, pivot
 from engine import FIELDS, REQUIRED, validate_scope
@@ -336,6 +337,8 @@ class Application:
         if method == "POST" and path == "/api/inventory-access":
             inventory.set_store_access(db, who, b["store"], b["user"], b["role"])
             return {"ok": True}
+        if method == "POST" and path == "/api/stock-balance":
+            return stock_balance.plan(db, inventory.stores(db, who), b)
         if method == "POST" and path == "/api/stock-review":
             return stock_review.review(db, inventory.stores(db, who), b)
         if method == "POST" and path == "/api/inventory-preview":

@@ -787,6 +787,48 @@ function manageStoreAccess(site) {
   show().catch((e) => notice(e.message));
 }
 
+function stockBalancePlanner() {
+  const days = input("7", "number");
+  days.min = "1";
+  days.max = "30";
+  const output = box("", node("p", "Checking saved counts..."));
+  output.setAttribute("aria-live", "polite");
+  let generation = 0;
+  const show = async () => {
+    const id = ++generation;
+    output.replaceChildren(node("p", "Checking saved counts..."));
+    try {
+      const r = await api("stock-balance", {days: Number(days.value)});
+      if (!output.isConnected || generation !== id) return;
+      output.replaceChildren(
+        node("p", r.stores + " accessible stores. Counts dated after " + r.cutoff + " through " + r.as_of + "."),
+        ...(r.rows.length ? [
+          node("p", "Suggested moves are allocated in order; later rows include earlier suggested changes. Confirm stock, item and location before any transfer."),
+          grid(["Item", "From store", "To store", "Units", "From: projected after", "To: projected after"],
+            r.rows.map(x => [
+              x.sku + " - " + x.item,
+              x.donor + " (counted " + x.donor_date + ")",
+              x.recipient + " (counted " + x.recipient_date + ")",
+              String(x.units),
+              x.donor_before + " to " + x.donor_after + " (min. " + x.donor_threshold + ")",
+              x.recipient_before + " to " + x.recipient_after + " (min. " + x.recipient_threshold + ")"
+            ])),
+          ...(r.truncated ? [node("p", "Showing the first 100 suggestions. Other potential moves are not included.")] : [])
+        ] : [node("p", r.stores < 2
+          ? "You need access to at least two stores to compare stock."
+          : "No eligible suggestions. Counts may be stale, item names may differ, thresholds may be unknown, or no usable surplus is available.")])
+      );
+    } catch (e) {
+      if (output.isConnected && generation === id) output.replaceChildren(node("p", "Could not calculate suggestions: " + e.message));
+    }
+  };
+  modal(node("h2", "Balance stock between stores"),
+    node("p", "Planning only. Omni compares the latest saved counts for exactly matching item codes and names. It suggests moves only when both stores have thresholds and recent counts. Donors stay above their thresholds."),
+    node("p", "This does not transfer inventory, change counts, reserve stock or create purchase orders."),
+    box("grid", field("Count freshness (days)", days), btn("Check suggestions", show, "accent")), output);
+  show();
+}
+
 function stockReview(stores) {
   const pick = select([["", "All my stores"], ...stores.map((s) => [String(s.id), s.name])], "");
   const flag = select([["any", "All items needing review"], ["out", "Out of stock"], ["low", "Low stock"], ["overdue", "Overdue count"]], "any");
@@ -816,7 +858,8 @@ function stockReview(stores) {
   const refreshView = () => run().catch((e) => notice(e.message));
   pick.onchange = flag.onchange = days.onchange = refreshView;
   modal(node("h2", "Stock review"), node("p", "Review saved store counts. No messages or purchase orders are sent."),
-    box("grid", field("Store", pick), field("Show", flag), field("Overdue after days", days)), output);
+    box("grid", field("Store", pick), field("Show", flag), field("Overdue after days", days)),
+    btn("Balance stock between stores", stockBalancePlanner), output);
   refreshView();
 }
 

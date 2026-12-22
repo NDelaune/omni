@@ -214,9 +214,63 @@ function taskCard(label, detail, action, primary = false) {
     node("h2", label), node("p", detail),
     btn(label, action, primary ? "accent" : ""));
 }
+function dailyActionPanel() {
+  // The workspace response is already scoped to the signed-in user.
+  const filesWithWarnings = state.sources.filter((source) => source.warning).length;
+  const invitations = state.invitations.length;
+  const files = box("daily-files",
+    node("h3", "Files to check"),
+    node("p", filesWithWarnings + " saved " + (filesWithWarnings === 1 ? "file has" : "files have") + " an import warning."),
+    node("p", invitations + " pending " + (invitations === 1 ? "sharing invitation" : "sharing invitations") + "."),
+    btn("Review my files", () => navigate("Sources")));
+  const inventory = box("daily-inventory", node("p", "Checking your stores..."));
+  inventory.setAttribute("aria-live", "polite");
+  // Re-render only this still-mounted panel; navigation can replace it while waiting.
+  const load = async () => {
+    try {
+      const { stores } = await api("inventory-stores");
+      if (!inventory.isConnected) return;
+      if (!stores.length) {
+        inventory.replaceChildren(
+          node("h3", "No stores available"),
+          node("p", "There are no stores assigned to this workspace yet."),
+          btn("Open store inventory", () => navigate("Inventory")));
+        return;
+      }
+      const review = await api("stock-review", {store: null, flag: "any", days: 7, offset: 0});
+      if (!inventory.isConnected) return;
+      const summary = review.summary;
+      inventory.replaceChildren(
+        node("h3", "Inventory attention"),
+        box("metrics",
+          metric("Out of stock", summary.out, summary.out ? "short" : ""),
+          metric("Low stock", summary.low, summary.low ? "review" : ""),
+          metric("Overdue counts", summary.overdue, summary.overdue ? "review" : "")),
+        node("p", summary.rows === 0 ? "There are no saved item counts yet."
+          : summary.flagged === 0 ? "No saved counts need attention under these filters."
+          : summary.flagged + " distinct store/item counts need attention."),
+        node("p", "Based on saved counts in your accessible stores. Overdue means last counted on or before " + review.cutoff + ". One count may have several flags."),
+        btn("Open stock review", () => stockReview(stores), "accent"));
+    } catch (e) {
+      if (!inventory.isConnected) return;
+      inventory.replaceChildren(
+        node("h3", "Could not check inventory"),
+        node("p", "The totals are unavailable. Retry rather than assuming there are no issues."),
+        btn("Retry inventory check", load));
+    }
+  };
+  // API continuation yields until the returned element is mounted by render().
+  load();
+  return panel("Today's actions",
+    node("p", "See what needs attention before you start. These are saved observations, not a live stock feed."),
+    btn("Refresh dashboard", refresh),
+    inventory,
+    files);
+}
 function homePage() {
   return [
     title("Welcome to Omni", "Choose what you want to do. You do not need to know SQL or work with databases."),
+    dailyActionPanel(),
     box("task-grid",
       taskCard("Open store inventory", "Record stock counts, find items and check what is running low.", () => navigate("Inventory"), true),
       taskCard("Import a file", "Keep your spreadsheets and approved exports together in one place.", () => navigate("Sources")),

@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "next_id": 127,
+  "next_id": 131,
   "files": [
     {
       "id": 1,
@@ -1008,6 +1008,38 @@
       "path": "tests/test_upload_capacity.py",
       "category": "Regression tests",
       "purpose": "Synthetic regression coverage: upload capacity.",
+      "in_release": true
+    },
+    {
+      "id": 127,
+      "active": true,
+      "path": "large_file_jobs.py",
+      "category": "Application code",
+      "purpose": "Opt-in local account-bound checked chunk upload and separate conversion jobs.",
+      "in_release": true
+    },
+    {
+      "id": 128,
+      "active": true,
+      "path": "docs/LARGE-CSV-LAB.md",
+      "category": "Documentation",
+      "purpose": "Opt-in dashboard flow, verified large upload and security boundaries.",
+      "in_release": true
+    },
+    {
+      "id": 129,
+      "active": true,
+      "path": "scripts/large_file_pilot.py",
+      "category": "Operations scripts",
+      "purpose": "Bounded disk-streaming CSV-to-SQLite and Excel worker.",
+      "in_release": true
+    },
+    {
+      "id": 130,
+      "active": true,
+      "path": "tests/test_large_file_jobs.py",
+      "category": "Regression tests",
+      "purpose": "Synthetic regression coverage: large file jobs.",
       "in_release": true
     }
   ]

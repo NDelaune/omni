@@ -90,6 +90,9 @@ scripts/approved_feed_runner.py
 inventory_forecast.py
 document_converter.py
 scripts/verify_conversion_matrix.py
+large_file_jobs.py
+scripts/large_file_pilot.py
+docs/LARGE-CSV-LAB.md
 docs/DOCUMENT-CONVERTER.md
 docs/CONVERTER-BENCHMARK.md
 docs/UPLOAD-BENCHMARK.md
@@ -112,6 +115,7 @@ REQUIRED = frozenset({
     "static/index.html", "static/style.css", "tests/test_workspace.py",
     "scripts/encrypted_backup.py", "scripts/storage_readiness.py", "scripts/approved_feed_runner.py", "inventory_forecast.py",
     "document_converter.py", "scripts/verify_conversion_matrix.py", "docs/DOCUMENT-CONVERTER.md",
+    "large_file_jobs.py", "scripts/large_file_pilot.py", "docs/LARGE-CSV-LAB.md",
     "docs/ENCRYPTED-RECOVERY.md", "docs/LIVE-DATA-INTEGRATION.md", "docs/INVENTORY-FORECAST.md", "docs/CONNECTED-RECOVERY.md",
     "examples/ANSWER-KEY.md", "examples/warehouse-receiving.xlsx",
     "examples/sales-export.csv", "examples/supplier-orders.csv",

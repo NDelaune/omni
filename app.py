@@ -32,6 +32,7 @@ import inventory_forecast
 import stock_review
 import transform_studio
 import security_controls
+import large_file_jobs
 import stock_balance
 import store
 from analysis_tools import export_book, pivot
@@ -166,11 +167,12 @@ def safe_name(value):
 
 
 class Application:
-    def __init__(self, path, origin, shared=False):
+    def __init__(self, path, origin, shared=False, large_file_pilot=False):
         self.path, self.origin, self.shared = path, origin, shared
         store.initialize(path)
         self.security_events = security_controls.SecurityEvents(path)
         self.quotas = security_controls.RequestQuotas()
+        self.large_jobs = large_file_jobs.LargeJobs(path) if large_file_pilot and not shared else None
 
     def __call__(self, e, start):
         status = "200 OK"
@@ -205,6 +207,16 @@ class Application:
                     else:
                         body = {}
                     result = self.route(db, who, method, path, body, token)
+                    if isinstance(result, large_file_jobs.FileDownload):
+                        # Open only after the current key/owner checks. Stream
+                        # bounded chunks; never read the whole output on the server.
+                        headers.extend([("Content-Disposition","attachment; filename*=UTF-8''"+quote(result.name,safe="")),
+                            ("Content-Type",result.mime),("Content-Length",str(result.size))])
+                        try:start("200 OK",headers)
+                        except Exception:
+                            result.file.close()
+                            raise
+                        return result.blocks()
                     if isinstance(result, tuple):
                         name, payload, mime = result
                         headers.append(
@@ -260,6 +272,21 @@ class Application:
             raise PermissionError()
 
     def route(self, db, who, method, path, b, token):
+        if path.startswith("/api/large-files"):
+            if self.large_jobs is None or self.shared:
+                raise PermissionError()
+            db.execute("BEGIN IMMEDIATE" if method=="POST" else "BEGIN")
+            self.check_session(db, who, token)
+            if path=="/api/large-files" and method=="GET":
+                return self.large_jobs.list(who)
+            routes={"/api/large-files-create":self.large_jobs.create,
+                    "/api/large-files-append":self.large_jobs.append,
+                    "/api/large-files-finish":self.large_jobs.finish,
+                    "/api/large-files-download":self.large_jobs.download,
+                    "/api/large-files-discard":self.large_jobs.discard}
+            if method=="POST" and path in routes:
+                return routes[path](who,b)
+            raise LookupError()
         if path in ("/api/preview", "/api/import") and method == "POST":
             name = safe_name(b["name"])
             previous = store.head(db, who, name)
@@ -453,6 +480,7 @@ class Application:
                 "user": who[1],
                 "tenant": who[0],
                 "shared": self.shared,
+                "large_file_pilot": self.large_jobs is not None,
                 "invitations": invitations,
                 "sources": [{k: v for k, v in s.items() if k != "tables"} for s in ss],
                 "report": store.current_report(db, who, ss),
@@ -729,6 +757,7 @@ def main():
                       help="Provision a store for an existing account from the server console.")
     p.add_argument("--key-ttl-days", type=int, help="New key lifetime (1–365 days; shared default 30).")
     p.add_argument("--no-browser", action="store_true")
+    p.add_argument("--large-file-pilot",action="store_true",help="Enable the local synthetic-data CSV streaming lab (not shared hosting).")
     p.add_argument(
         "--serve-only",
         action="store_true",
@@ -744,7 +773,9 @@ def main():
     origin = args.shared_origin or f"http://127.0.0.1:{args.port}"
     if args.shared_origin and not security_controls.shared_origin_valid(origin):
         p.error("Use a public HTTPS origin without a path.")
-    app = Application(args.db, origin, bool(args.shared_origin))
+    if args.large_file_pilot and args.shared_origin:
+        p.error("The large-file pilot is local-only.")
+    app = Application(args.db, origin, bool(args.shared_origin), args.large_file_pilot)
     if args.key_status:
         with contextlib.closing(store.connect(args.db)) as db:
             print(json.dumps(store.key_status(db), indent=2))

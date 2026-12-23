@@ -18,3 +18,4 @@ private-data/
 
 *.omni-backup
 .omni-encrypted-*/
+*.large-jobs/

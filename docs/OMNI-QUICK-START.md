@@ -21,4 +21,6 @@ Open **Start Omni.cmd** on Windows. Choose **Start here** in the menu.
 > [!warning] Missing items are not zero
 > A zero means you actually counted none. Do not enter zero for a missing or unreadable quantity.
 
+Managers can open **Forecast and reorder** when reviewed demand history and count evidence are available. A forecast is a planning suggestion only; when the data is incomplete, Omni explains why it cannot recommend a quantity. An administrator can configure approved import feeds and encrypted backups separately; store staff still review the imported count before saving it. See the [connected recovery guide](CONNECTED-RECOVERY.md).
+
 See [[STORE-INVENTORY|Store inventory in three steps]] for details, or open [[OMNI-TRAINING-FLOW.canvas|the visual training map]] in Obsidian. You can also use **Help & practice** inside Omni without installing Obsidian.

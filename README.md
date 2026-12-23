@@ -20,6 +20,8 @@ The operations controls add approved product identities, reviewed inventory coun
 
 In **Find information**, use the data engineering tools to preview cleanup steps, compare table relationships and export a standalone SQL database. [Data engineering guide](docs/DATA-ENGINEERING.md).
 
+The connected-recovery candidate adds an encrypted backup/restore workflow, scheduled approved reference feeds and read-only inventory forecasting. Start with the [connected recovery and planning guide](docs/CONNECTED-RECOVERY.md). This is still an offline synthetic pilot, not a production-qualified system.
+
 ## What you can do in each workspace
 
 | Workspace | What you can do |
@@ -39,7 +41,7 @@ Open **Store inventory**, add a store, and choose a count file. Preview the item
 
 ## What goes into the catalog
 
-- **AWS Quick:** Download an authorized CSV or Excel export, or a supported Word/text-PDF document. Choose **AWS Quick export** as its source type. A PDF provides searchable pages for reference rather than imported line items. Omni does not connect to the AWS account or schedule Quick refreshes. [AWS Quick visual exports](https://docs.aws.amazon.com/quicksuite/latest/userguide/exporting-data.html)
+- **AWS Quick:** Download an authorized CSV or Excel export, or a supported Word/text-PDF document. Choose **AWS Quick export** as its source type. A PDF provides searchable pages for reference rather than imported line items. Omni can schedule importing an approved local CSV export once an authorized upstream process has delivered it. Omni does not connect directly to the AWS account or generate Quick exports on its own. [AWS Quick visual exports](https://docs.aws.amazon.com/quicksuite/latest/userguide/exporting-data.html)
 - **Microsoft Excel:** Import an `.xlsx` workbook directly, select the sheet or range to use, and inspect other supported tables in the retained file. Omni does not need Excel installed or a Microsoft account to read that file. Legacy `.xls` is not supported.
 - **SQL:** An administrator can bring in an approved read-only SQLite or PostgreSQL view as a CSV snapshot. The snapshot appears under **SQL snapshot** and retains source record keys; it is not a live mirror of the database. SQLite is exercised in the synthetic tests; live PostgreSQL qualification is separate. See [SQL snapshots](#approved-sql-snapshots).
 
@@ -86,7 +88,7 @@ Use the owner's closing reconciliation as the comparison. Record the number of i
 | SQLite and PostgreSQL views | Selected view, stable record key, extraction timestamp, CSV snapshot and original values in the snapshot | Operator-run snapshot refresh. SQLite integration tested locally. PostgreSQL requires the optional psycopg driver and a configured read-only database account. |
 | Google, Microsoft, Amazon and other systems | Supported portable exports | Uploaded copies use Omni ownership and sharing. Native file pickers, provider ACL synchronization, live change feeds and automatic refresh remain open work. |
 
-All files are snapshots. The imported file's last-modified date, when supplied by the browser, describes that copy. Source-system freshness must come from the business export. A local SQL owner must explicitly remove an imported snapshot when its underlying grant or source is withdrawn. Additional source formats and industry integrations remain subject to pilot demand.
+All files are snapshots. The imported file's last-modified date, when supplied by the browser, describes that copy. Source-system freshness must come from the business export. A local SQL owner must explicitly remove an imported snapshot when its underlying grant or source is withdrawn. The approved-feed runner can schedule reference snapshots from an explicitly configured local export or SQLite view; those snapshots are not live physical counts. Additional source formats and industry integrations remain subject to pilot demand.
 
 ## Map your own files
 

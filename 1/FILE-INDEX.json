@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "next_id": 120,
+  "next_id": 124,
   "files": [
     {
       "id": 1,
@@ -952,6 +952,38 @@
       "path": "tests/test_storage_readiness.py",
       "category": "Regression tests",
       "purpose": "Synthetic regression coverage: storage readiness.",
+      "in_release": true
+    },
+    {
+      "id": 120,
+      "active": true,
+      "path": "document_converter.py",
+      "category": "Application code",
+      "purpose": "Authorized version-pinned document conversion preview and eight-format downloads.",
+      "in_release": true
+    },
+    {
+      "id": 121,
+      "active": true,
+      "path": "docs/DOCUMENT-CONVERTER.md",
+      "category": "Documentation",
+      "purpose": "Input/output compatibility, preview steps, data preservation and limitations.",
+      "in_release": true
+    },
+    {
+      "id": 122,
+      "active": true,
+      "path": "scripts/verify_conversion_matrix.py",
+      "category": "Operations scripts",
+      "purpose": "Independent synthetic 8-by-8 local HTTP matrix and output readback.",
+      "in_release": true
+    },
+    {
+      "id": 123,
+      "active": true,
+      "path": "tests/test_document_converter.py",
+      "category": "Regression tests",
+      "purpose": "Synthetic regression coverage: document converter.",
       "in_release": true
     }
   ]

@@ -22,6 +22,8 @@ In **Find information**, use the data engineering tools to preview cleanup steps
 
 The connected-recovery candidate adds an encrypted backup/restore workflow, scheduled approved reference feeds and read-only inventory forecasting. Start with the [connected recovery and planning guide](docs/CONNECTED-RECOVERY.md). This is still an offline synthetic pilot, not a production-qualified system.
 
+**Convert business documents** (Find information) previews a selected imported table or text section, then downloads CSV, TSV, Excel, JSON, XML, Word, PDF or SQLite. Formats preserve supported reviewed values, not original styles, formulas, images or layout. See [converter guide and compatibility](docs/DOCUMENT-CONVERTER.md).
+
 ## What you can do in each workspace
 
 | Workspace | What you can do |

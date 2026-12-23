@@ -1,6 +1,6 @@
 # Folder 1 — Omni master project map
 
-**119 active numbered files**. Labels begin at 0001 and are stable; they are references, not renamed files.
+**123 active numbered files**. Labels begin at 0001 and are stable; they are references, not renamed files.
 Read this first before modifying the application. The authoritative machine-readable index is [FILE-INDEX.json](FILE-INDEX.json).
 
 ## Start here
@@ -13,6 +13,7 @@ Omni is a local-first business import, inventory, reconciliation and data-engine
 | Dashboard / visual UI | **0007** [`static/index.html`](../static/index.html); **0008** [`static/app.js`](../static/app.js); **0009** [`static/style.css`](../static/style.css); **0067** [`tests/test_daily_dashboard.cjs`](../tests/test_daily_dashboard.cjs) |
 | Import and clean data | **0010** [`extract.py`](../extract.py); **0018** [`batch_import.py`](../batch_import.py); **0016** [`transform_studio.py`](../transform_studio.py); **0092** [`tests/test_transform_studio.py`](../tests/test_transform_studio.py) |
 | Relate and export SQL | **0015** [`data_relationships.py`](../data_relationships.py); **0014** [`database_export.py`](../database_export.py); **0068** [`tests/test_data_engineering_pipeline.py`](../tests/test_data_engineering_pipeline.py); **0036** [`docs/DATA-ENGINEERING.md`](../docs/DATA-ENGINEERING.md) |
+| Convert business documents | **0120** [`document_converter.py`](../document_converter.py); **0121** [`docs/DOCUMENT-CONVERTER.md`](../docs/DOCUMENT-CONVERTER.md); **0123** [`tests/test_document_converter.py`](../tests/test_document_converter.py); **0122** [`scripts/verify_conversion_matrix.py`](../scripts/verify_conversion_matrix.py) |
 | Inventory and stock review | **0012** [`inventory.py`](../inventory.py); **0027** [`stock_review.py`](../stock_review.py); **0026** [`stock_balance.py`](../stock_balance.py); **0022** [`inventory_mappings.py`](../inventory_mappings.py) |
 | Product codes and corrections | **0021** [`inventory_identity.py`](../inventory_identity.py); **0019** [`inventory_correction.py`](../inventory_correction.py); **0023** [`inventory_movement.py`](../inventory_movement.py); **0020** [`inventory_discrepancy.py`](../inventory_discrepancy.py) |
 | Purchasing reconciliation | **0011** [`engine.py`](../engine.py); **0024** [`pilot_compare.py`](../pilot_compare.py); **0017** [`analysis_tools.py`](../analysis_tools.py); **0096** [`examples/ANSWER-KEY.md`](../examples/ANSWER-KEY.md) |
@@ -147,19 +148,23 @@ Each entry shows its exact repository-relative location and responsibility. **Re
 | 0117 | [`tests/test_encrypted_backup.py`](../tests/test_encrypted_backup.py) | Synthetic regression coverage: encrypted backup. | Regression tests | Release |
 | 0118 | [`tests/test_inventory_forecast.py`](../tests/test_inventory_forecast.py) | Synthetic regression coverage: inventory forecast. | Regression tests | Release |
 | 0119 | [`tests/test_storage_readiness.py`](../tests/test_storage_readiness.py) | Synthetic regression coverage: storage readiness. | Regression tests | Release |
+| 0120 | [`document_converter.py`](../document_converter.py) | Authorized version-pinned document conversion preview and eight-format downloads. | Application code | Release |
+| 0121 | [`docs/DOCUMENT-CONVERTER.md`](../docs/DOCUMENT-CONVERTER.md) | Input/output compatibility, preview steps, data preservation and limitations. | Documentation | Release |
+| 0122 | [`scripts/verify_conversion_matrix.py`](../scripts/verify_conversion_matrix.py) | Independent synthetic 8-by-8 local HTTP matrix and output readback. | Operations scripts | Release |
+| 0123 | [`tests/test_document_converter.py`](../tests/test_document_converter.py) | Synthetic regression coverage: document converter. | Regression tests | Release |
 
 ## Folder overview
 
-- `.` — 30 files: 0003, 0004, 0005, 0006, 0010, 0011, 0012, 0013, 0014, 0015, 0016, 0017, 0018, 0019, 0020, 0021, 0022, 0023, 0024, 0025, 0026, 0027, 0028, 0030, 0031, 0032, 0033, 0034, 0058, 0108
+- `.` — 31 files: 0003, 0004, 0005, 0006, 0010, 0011, 0012, 0013, 0014, 0015, 0016, 0017, 0018, 0019, 0020, 0021, 0022, 0023, 0024, 0025, 0026, 0027, 0028, 0030, 0031, 0032, 0033, 0034, 0058, 0108, 0120
 - `.github/workflows` — 1 files: 0029
 - `1` — 2 files: 0001, 0002
-- `docs` — 27 files: 0035, 0036, 0037, 0038, 0039, 0040, 0041, 0042, 0043, 0044, 0045, 0046, 0047, 0048, 0049, 0050, 0051, 0052, 0053, 0054, 0055, 0056, 0057, 0109, 0110, 0111, 0112
+- `docs` — 28 files: 0035, 0036, 0037, 0038, 0039, 0040, 0041, 0042, 0043, 0044, 0045, 0046, 0047, 0048, 0049, 0050, 0051, 0052, 0053, 0054, 0055, 0056, 0057, 0109, 0110, 0111, 0112, 0121
 - `examples` — 4 files: 0096, 0104, 0105, 0106
 - `examples/inventory` — 1 files: 0097
 - `examples/pilot` — 6 files: 0098, 0099, 0100, 0101, 0102, 0103
-- `scripts` — 8 files: 0059, 0060, 0061, 0062, 0063, 0113, 0114, 0115
+- `scripts` — 9 files: 0059, 0060, 0061, 0062, 0063, 0113, 0114, 0115, 0122
 - `static` — 3 files: 0007, 0008, 0009
-- `tests` — 37 files: 0064, 0065, 0066, 0067, 0068, 0069, 0070, 0071, 0072, 0073, 0074, 0075, 0076, 0077, 0078, 0079, 0080, 0081, 0082, 0083, 0084, 0085, 0086, 0087, 0088, 0089, 0090, 0091, 0092, 0093, 0094, 0095, 0107, 0116, 0117, 0118, 0119
+- `tests` — 38 files: 0064, 0065, 0066, 0067, 0068, 0069, 0070, 0071, 0072, 0073, 0074, 0075, 0076, 0077, 0078, 0079, 0080, 0081, 0082, 0083, 0084, 0085, 0086, 0087, 0088, 0089, 0090, 0091, 0092, 0093, 0094, 0095, 0107, 0116, 0117, 0118, 0119, 0123
 
 ## Keep the map updated
 

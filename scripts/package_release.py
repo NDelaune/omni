@@ -88,6 +88,9 @@ scripts/storage_readiness.py
 scripts/encrypted_backup.py
 scripts/approved_feed_runner.py
 inventory_forecast.py
+document_converter.py
+scripts/verify_conversion_matrix.py
+docs/DOCUMENT-CONVERTER.md
 docs/ENCRYPTED-RECOVERY.md
 docs/LIVE-DATA-INTEGRATION.md
 docs/INVENTORY-FORECAST.md
@@ -106,6 +109,7 @@ REQUIRED = frozenset({
     "sql_snapshot.py", "inventory.py", "inventory_discrepancy.py", "inventory_mappings.py", "inventory_identity.py", "inventory_correction.py", "inventory_movement.py", "security_controls.py", "database_export.py", "data_relationships.py", "transform_studio.py", "stock_review.py", "stock_balance.py", "batch_import.py", "Start Omni.cmd", "requirements.txt", "static/app.js",
     "static/index.html", "static/style.css", "tests/test_workspace.py",
     "scripts/encrypted_backup.py", "scripts/storage_readiness.py", "scripts/approved_feed_runner.py", "inventory_forecast.py",
+    "document_converter.py", "scripts/verify_conversion_matrix.py", "docs/DOCUMENT-CONVERTER.md",
     "docs/ENCRYPTED-RECOVERY.md", "docs/LIVE-DATA-INTEGRATION.md", "docs/INVENTORY-FORECAST.md", "docs/CONNECTED-RECOVERY.md",
     "examples/ANSWER-KEY.md", "examples/warehouse-receiving.xlsx",
     "examples/sales-export.csv", "examples/supplier-orders.csv",

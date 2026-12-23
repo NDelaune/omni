@@ -1,5 +1,7 @@
 # Omni
 
+**Developers and AI assistants:** start with [Folder 1: numbered project map](1/PROJECT-MAP.md).
+
 Omni is a local **import catalog** for files and approved database snapshots. It keeps original files, extracted records, source versions, and catalog labels together. The optional Reconciliation workspace answers purchasing questions when you map imports as orders, receipts, or sales. For everything else, leave the import as **reference** and use the catalog or Explore.
 
 In the included example, the purchase order for Northline Supply lists **10 cases of SKU `00042`**. Each case holds 12 units. The warehouse receives 48, 36 and 12 units in three shipments. Once the buyer confirms that the warehouse code `W-42` refers to the same product, Omni shows **120 ordered − 96 received = 24 outstanding**. A different order line has a missing pack size, so its balance stays **Unknown**.

@@ -19,6 +19,10 @@ MAX_FILES = 128
 MANIFEST = "RELEASE-MANIFEST.json"
 # A reviewed inclusion list keeps incidental tracked data out of release artifacts.
 INCLUDE = frozenset("""
+1/PROJECT-MAP.md
+1/FILE-INDEX.json
+AGENTS.md
+scripts/update_project_map.py
 COMPLETION-GUIDE.md
 Dockerfile.parser
 README.md
@@ -90,7 +94,7 @@ store.py
 """.strip().splitlines())
 TEST_NAME = re.compile(r"tests/test_[A-Za-z0-9_]+\.py")
 REQUIRED = frozenset({
-    "app.py", "engine.py", "store.py", "analysis_tools.py", "extract.py",
+    "app.py", "engine.py", "store.py", "analysis_tools.py", "extract.py", "1/PROJECT-MAP.md", "1/FILE-INDEX.json", "AGENTS.md", "scripts/update_project_map.py",
     "sql_snapshot.py", "inventory.py", "inventory_discrepancy.py", "inventory_mappings.py", "inventory_identity.py", "inventory_correction.py", "inventory_movement.py", "security_controls.py", "database_export.py", "data_relationships.py", "transform_studio.py", "stock_review.py", "stock_balance.py", "batch_import.py", "Start Omni.cmd", "requirements.txt", "static/app.js",
     "static/index.html", "static/style.css", "tests/test_workspace.py",
     "examples/ANSWER-KEY.md", "examples/warehouse-receiving.xlsx",

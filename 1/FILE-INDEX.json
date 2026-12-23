@@ -1,0 +1,862 @@
+{
+  "schema": 1,
+  "next_id": 108,
+  "files": [
+    {
+      "id": 1,
+      "active": true,
+      "path": "1/PROJECT-MAP.md",
+      "category": "Project directory",
+      "purpose": "Start here: master file map, workflow routes, stable numbered labels.",
+      "in_release": true
+    },
+    {
+      "id": 2,
+      "active": true,
+      "path": "1/FILE-INDEX.json",
+      "category": "Project directory",
+      "purpose": "Machine-readable ID-to-path registry; preserves retired labels.",
+      "in_release": true
+    },
+    {
+      "id": 3,
+      "active": true,
+      "path": "AGENTS.md",
+      "category": "Project directory",
+      "purpose": "Repository-specific working guidance for humans and coding agents.",
+      "in_release": true
+    },
+    {
+      "id": 4,
+      "active": true,
+      "path": "README.md",
+      "category": "Documentation",
+      "purpose": "Overview, installation, user-facing features, and documentation links.",
+      "in_release": true
+    },
+    {
+      "id": 5,
+      "active": true,
+      "path": "app.py",
+      "category": "Application code",
+      "purpose": "WSGI server, authenticated routes, access, imports and local/shared startup.",
+      "in_release": true
+    },
+    {
+      "id": 6,
+      "active": true,
+      "path": "store.py",
+      "category": "Application code",
+      "purpose": "SQLite schema, account keys, access checks, source versions, audit and snapshots.",
+      "in_release": true
+    },
+    {
+      "id": 7,
+      "active": true,
+      "path": "static/index.html",
+      "category": "Browser interface",
+      "purpose": "Browser shell, navigation, status and dialog containers.",
+      "in_release": true
+    },
+    {
+      "id": 8,
+      "active": true,
+      "path": "static/app.js",
+      "category": "Browser interface",
+      "purpose": "All beginner-friendly screens, forms, request handling and dashboard rendering.",
+      "in_release": true
+    },
+    {
+      "id": 9,
+      "active": true,
+      "path": "static/style.css",
+      "category": "Browser interface",
+      "purpose": "Layout, responsive styling, accessibility and visual design.",
+      "in_release": true
+    },
+    {
+      "id": 10,
+      "active": true,
+      "path": "extract.py",
+      "category": "Application code",
+      "purpose": "Bounded extraction of spreadsheets, CSV, documents and structured records.",
+      "in_release": true
+    },
+    {
+      "id": 11,
+      "active": true,
+      "path": "engine.py",
+      "category": "Application code",
+      "purpose": "Deterministic purchasing reconciliation, normalization and evidence calculations.",
+      "in_release": true
+    },
+    {
+      "id": 12,
+      "active": true,
+      "path": "inventory.py",
+      "category": "Application code",
+      "purpose": "Store identity, access, count previews, saved inventory and history.",
+      "in_release": true
+    },
+    {
+      "id": 13,
+      "active": true,
+      "path": "security_controls.py",
+      "category": "Application code",
+      "purpose": "Strict request parsing, authorization boundary, response headers and sampled detections.",
+      "in_release": true
+    },
+    {
+      "id": 14,
+      "active": true,
+      "path": "database_export.py",
+      "category": "Application code",
+      "purpose": "Preview and build portable SQLite tables with types and validated primary/foreign keys.",
+      "in_release": true
+    },
+    {
+      "id": 15,
+      "active": true,
+      "path": "data_relationships.py",
+      "category": "Application code",
+      "purpose": "Read-only exact-key table relationship preview and mismatch diagnostics.",
+      "in_release": true
+    },
+    {
+      "id": 16,
+      "active": true,
+      "path": "transform_studio.py",
+      "category": "Application code",
+      "purpose": "Preview and save new literal-text XLSX datasets with transformation provenance.",
+      "in_release": true
+    },
+    {
+      "id": 17,
+      "active": true,
+      "path": "analysis_tools.py",
+      "category": "Application code",
+      "purpose": "Grouping, summaries, exact decimals and literal-cell Excel export.",
+      "in_release": true
+    },
+    {
+      "id": 18,
+      "active": true,
+      "path": "batch_import.py",
+      "category": "Application code",
+      "purpose": "Independent reference-file batch import with no implicit replacement.",
+      "in_release": true
+    },
+    {
+      "id": 19,
+      "active": true,
+      "path": "inventory_correction.py",
+      "category": "Application code",
+      "purpose": "Manager-reviewed reversal of erroneous count batches with audit trail.",
+      "in_release": true
+    },
+    {
+      "id": 20,
+      "active": true,
+      "path": "inventory_discrepancy.py",
+      "category": "Application code",
+      "purpose": "Evidence-based expected versus actual count comparison.",
+      "in_release": true
+    },
+    {
+      "id": 21,
+      "active": true,
+      "path": "inventory_identity.py",
+      "category": "Application code",
+      "purpose": "Approved alternate-item-code mappings and future-count provenance.",
+      "in_release": true
+    },
+    {
+      "id": 22,
+      "active": true,
+      "path": "inventory_mappings.py",
+      "category": "Application code",
+      "purpose": "Saved spreadsheet column layouts for store counts.",
+      "in_release": true
+    },
+    {
+      "id": 23,
+      "active": true,
+      "path": "inventory_movement.py",
+      "category": "Application code",
+      "purpose": "Approved movement ledger and expected-stock reconciliation.",
+      "in_release": true
+    },
+    {
+      "id": 24,
+      "active": true,
+      "path": "pilot_compare.py",
+      "category": "Application code",
+      "purpose": "Independent purchasing-close reference comparison.",
+      "in_release": true
+    },
+    {
+      "id": 25,
+      "active": true,
+      "path": "sql_snapshot.py",
+      "category": "Application code",
+      "purpose": "Approved read-only relational database snapshot import.",
+      "in_release": true
+    },
+    {
+      "id": 26,
+      "active": true,
+      "path": "stock_balance.py",
+      "category": "Application code",
+      "purpose": "Read-only cross-store balancing suggestions with donor limits.",
+      "in_release": true
+    },
+    {
+      "id": 27,
+      "active": true,
+      "path": "stock_review.py",
+      "category": "Application code",
+      "purpose": "Inventory attention, recent counts and low-stock review.",
+      "in_release": true
+    },
+    {
+      "id": 28,
+      "active": true,
+      "path": ".dockerignore",
+      "category": "Build/configuration",
+      "purpose": "Limits Docker build context for isolated parser.",
+      "in_release": false
+    },
+    {
+      "id": 29,
+      "active": true,
+      "path": ".github/workflows/verify.yml",
+      "category": "Build/configuration",
+      "purpose": "GitHub Actions fixture, syntax, map and isolated-parser checks.",
+      "in_release": false
+    },
+    {
+      "id": 30,
+      "active": true,
+      "path": ".gitignore",
+      "category": "Build/configuration",
+      "purpose": "Excludes local databases, logs, environment files and confidential exports.",
+      "in_release": false
+    },
+    {
+      "id": 31,
+      "active": true,
+      "path": "Dockerfile.parser",
+      "category": "Build/configuration",
+      "purpose": "Container recipe for network-isolated parsing.",
+      "in_release": true
+    },
+    {
+      "id": 32,
+      "active": true,
+      "path": "requirements.txt",
+      "category": "Build/configuration",
+      "purpose": "Pinned Python runtime dependencies.",
+      "in_release": true
+    },
+    {
+      "id": 33,
+      "active": true,
+      "path": "Start Omni.cmd",
+      "category": "Build/configuration",
+      "purpose": "Windows launcher; prepares the local environment and starts Omni.",
+      "in_release": true
+    },
+    {
+      "id": 34,
+      "active": true,
+      "path": "COMPLETION-GUIDE.md",
+      "category": "Documentation",
+      "purpose": "Functional completion requirements and acceptance criteria.",
+      "in_release": true
+    },
+    {
+      "id": 35,
+      "active": true,
+      "path": "docs/BUSINESS-CONTROLS.md",
+      "category": "Documentation",
+      "purpose": "Import firewall, discrepancy detective and stock balancing.",
+      "in_release": true
+    },
+    {
+      "id": 36,
+      "active": true,
+      "path": "docs/DATA-ENGINEERING.md",
+      "category": "Documentation",
+      "purpose": "User guide to transform, relate and export datasets.",
+      "in_release": true
+    },
+    {
+      "id": 37,
+      "active": true,
+      "path": "docs/DATA-RELATIONSHIPS.md",
+      "category": "Documentation",
+      "purpose": "Exact matching, cardinality, duplicate and blank-key diagnostics.",
+      "in_release": true
+    },
+    {
+      "id": 38,
+      "active": true,
+      "path": "docs/DATA-TRANSFORMATION.md",
+      "category": "Documentation",
+      "purpose": "Transformation options, preview, ownership and provenance.",
+      "in_release": true
+    },
+    {
+      "id": 39,
+      "active": true,
+      "path": "docs/DATABASE-EXPORT.md",
+      "category": "Documentation",
+      "purpose": "SQLite export schema, primary/foreign keys, types and constraints.",
+      "in_release": true
+    },
+    {
+      "id": 40,
+      "active": true,
+      "path": "docs/FORMAT-QUALIFICATION.md",
+      "category": "Documentation",
+      "purpose": "Supported formats, limitations and qualification evidence.",
+      "in_release": true
+    },
+    {
+      "id": 41,
+      "active": true,
+      "path": "docs/INVENTORY-CORRECTIONS.md",
+      "category": "Documentation",
+      "purpose": "Reviewed count reversal and audit behavior.",
+      "in_release": true
+    },
+    {
+      "id": 42,
+      "active": true,
+      "path": "docs/KEY-LIFECYCLE.md",
+      "category": "Documentation",
+      "purpose": "Issue, expire, rotate and revoke individual access keys.",
+      "in_release": true
+    },
+    {
+      "id": 43,
+      "active": true,
+      "path": "docs/LOCAL-RECOVERY.md",
+      "category": "Documentation",
+      "purpose": "Local backup and restoration procedures.",
+      "in_release": true
+    },
+    {
+      "id": 44,
+      "active": true,
+      "path": "docs/MOVEMENT-LEDGER.md",
+      "category": "Documentation",
+      "purpose": "Review and import movement evidence; reconcile physical counts.",
+      "in_release": true
+    },
+    {
+      "id": 45,
+      "active": true,
+      "path": "docs/OMNI-QUICK-START.md",
+      "category": "Documentation",
+      "purpose": "Plain-language beginner quick start.",
+      "in_release": true
+    },
+    {
+      "id": 46,
+      "active": true,
+      "path": "docs/OMNI-TRAINING-FLOW.canvas",
+      "category": "Documentation",
+      "purpose": "Visual Obsidian Canvas training workflow.",
+      "in_release": true
+    },
+    {
+      "id": 47,
+      "active": true,
+      "path": "docs/OPERATIONS-CONTROLS.md",
+      "category": "Documentation",
+      "purpose": "Integrated identity, correction and movement-ledger design.",
+      "in_release": true
+    },
+    {
+      "id": 48,
+      "active": true,
+      "path": "docs/PRODUCT-IDENTITIES.md",
+      "category": "Documentation",
+      "purpose": "Review alternate codes and apply scoped future mappings.",
+      "in_release": true
+    },
+    {
+      "id": 49,
+      "active": true,
+      "path": "docs/RELEASE-CANDIDATE.md",
+      "category": "Documentation",
+      "purpose": "Release archive, validation and acceptance procedure.",
+      "in_release": true
+    },
+    {
+      "id": 50,
+      "active": true,
+      "path": "docs/SECURITY-HARDENING.md",
+      "category": "Documentation",
+      "purpose": "Implemented defensive controls and remaining deployment risks.",
+      "in_release": true
+    },
+    {
+      "id": 51,
+      "active": true,
+      "path": "docs/SHARED-STAGING.md",
+      "category": "Documentation",
+      "purpose": "Shared staging setup and acceptance checks.",
+      "in_release": true
+    },
+    {
+      "id": 52,
+      "active": true,
+      "path": "docs/SQL-REFRESH.md",
+      "category": "Documentation",
+      "purpose": "Read-only SQL refresh and operational rules.",
+      "in_release": true
+    },
+    {
+      "id": 53,
+      "active": true,
+      "path": "docs/STORE-ACCESS.md",
+      "category": "Documentation",
+      "purpose": "Store-specific owner, staff and manager access.",
+      "in_release": true
+    },
+    {
+      "id": 54,
+      "active": true,
+      "path": "docs/STORE-INVENTORY.md",
+      "category": "Documentation",
+      "purpose": "Three-step physical inventory count walkthrough.",
+      "in_release": true
+    },
+    {
+      "id": 55,
+      "active": true,
+      "path": "docs/STORE-PILOT.md",
+      "category": "Documentation",
+      "purpose": "Store pilot procedure and reviewer validation.",
+      "in_release": true
+    },
+    {
+      "id": 56,
+      "active": true,
+      "path": "docs/STORE-WORKFLOW.md",
+      "category": "Documentation",
+      "purpose": "Daily dashboard, smart import and item trend workflow.",
+      "in_release": true
+    },
+    {
+      "id": 57,
+      "active": true,
+      "path": "docs/STRUCTURED-IMPORT.md",
+      "category": "Documentation",
+      "purpose": "CSV, spreadsheet, JSON/XML and other structured inputs.",
+      "in_release": true
+    },
+    {
+      "id": 58,
+      "active": true,
+      "path": "STATUS.md",
+      "category": "Documentation",
+      "purpose": "Delivery history, verification and remaining acceptance gates.",
+      "in_release": true
+    },
+    {
+      "id": 59,
+      "active": true,
+      "path": "scripts/package_release.py",
+      "category": "Operations scripts",
+      "purpose": "Build and verify allowlisted release ZIP and checksum manifest.",
+      "in_release": true
+    },
+    {
+      "id": 60,
+      "active": true,
+      "path": "scripts/sql_refresh_runner.py",
+      "category": "Operations scripts",
+      "purpose": "Scheduled read-only SQL refresh runner.",
+      "in_release": true
+    },
+    {
+      "id": 61,
+      "active": true,
+      "path": "scripts/update_project_map.py",
+      "category": "Operations scripts",
+      "purpose": "Assign new labels and verify the Markdown/JSON project map is current.",
+      "in_release": true
+    },
+    {
+      "id": 62,
+      "active": true,
+      "path": "scripts/verify_candidate.py",
+      "category": "Operations scripts",
+      "purpose": "Run synthetic release acceptance and 3,000-row import drill.",
+      "in_release": true
+    },
+    {
+      "id": 63,
+      "active": true,
+      "path": "scripts/workspace_backup.py",
+      "category": "Operations scripts",
+      "purpose": "Validate and restore consistent SQLite backups without overwriting.",
+      "in_release": true
+    },
+    {
+      "id": 64,
+      "active": true,
+      "path": "tests/test_analysis.py",
+      "category": "Regression tests",
+      "purpose": "Synthetic regression coverage: analysis.",
+      "in_release": true
+    },
+    {
+      "id": 65,
+      "active": true,
+      "path": "tests/test_batch_import.py",
+      "category": "Regression tests",
+      "purpose": "Synthetic regression coverage: batch import.",
+      "in_release": true
+    },
+    {
+      "id": 66,
+      "active": true,
+      "path": "tests/test_catalog.py",
+      "category": "Regression tests",
+      "purpose": "Synthetic regression coverage: catalog.",
+      "in_release": true
+    },
+    {
+      "id": 67,
+      "active": true,
+      "path": "tests/test_daily_dashboard.cjs",
+      "category": "Regression tests",
+      "purpose": "Synthetic regression coverage: daily dashboard.",
+      "in_release": true
+    },
+    {
+      "id": 68,
+      "active": true,
+      "path": "tests/test_data_engineering_pipeline.py",
+      "category": "Regression tests",
+      "purpose": "Synthetic regression coverage: data engineering pipeline.",
+      "in_release": true
+    },
+    {
+      "id": 69,
+      "active": true,
+      "path": "tests/test_data_relationships.py",
+      "category": "Regression tests",
+      "purpose": "Synthetic regression coverage: data relationships.",
+      "in_release": true
+    },
+    {
+      "id": 70,
+      "active": true,
+      "path": "tests/test_database_export.py",
+      "category": "Regression tests",
+      "purpose": "Synthetic regression coverage: database export.",
+      "in_release": true
+    },
+    {
+      "id": 71,
+      "active": true,
+      "path": "tests/test_document_qualification.py",
+      "category": "Regression tests",
+      "purpose": "Synthetic regression coverage: document qualification.",
+      "in_release": true
+    },
+    {
+      "id": 72,
+      "active": true,
+      "path": "tests/test_import_firewall.py",
+      "category": "Regression tests",
+      "purpose": "Synthetic regression coverage: import firewall.",
+      "in_release": true
+    },
+    {
+      "id": 73,
+      "active": true,
+      "path": "tests/test_inventory.py",
+      "category": "Regression tests",
+      "purpose": "Synthetic regression coverage: inventory.",
+      "in_release": true
+    },
+    {
+      "id": 74,
+      "active": true,
+      "path": "tests/test_inventory_correction.py",
+      "category": "Regression tests",
+      "purpose": "Synthetic regression coverage: inventory correction.",
+      "in_release": true
+    },
+    {
+      "id": 75,
+      "active": true,
+      "path": "tests/test_inventory_discrepancy.py",
+      "category": "Regression tests",
+      "purpose": "Synthetic regression coverage: inventory discrepancy.",
+      "in_release": true
+    },
+    {
+      "id": 76,
+      "active": true,
+      "path": "tests/test_inventory_identity.py",
+      "category": "Regression tests",
+      "purpose": "Synthetic regression coverage: inventory identity.",
+      "in_release": true
+    },
+    {
+      "id": 77,
+      "active": true,
+      "path": "tests/test_inventory_mappings.py",
+      "category": "Regression tests",
+      "purpose": "Synthetic regression coverage: inventory mappings.",
+      "in_release": true
+    },
+    {
+      "id": 78,
+      "active": true,
+      "path": "tests/test_inventory_movement.py",
+      "category": "Regression tests",
+      "purpose": "Synthetic regression coverage: inventory movement.",
+      "in_release": true
+    },
+    {
+      "id": 79,
+      "active": true,
+      "path": "tests/test_inventory_roles.py",
+      "category": "Regression tests",
+      "purpose": "Synthetic regression coverage: inventory roles.",
+      "in_release": true
+    },
+    {
+      "id": 80,
+      "active": true,
+      "path": "tests/test_key_lifecycle.py",
+      "category": "Regression tests",
+      "purpose": "Synthetic regression coverage: key lifecycle.",
+      "in_release": true
+    },
+    {
+      "id": 81,
+      "active": true,
+      "path": "tests/test_operations_controls.py",
+      "category": "Regression tests",
+      "purpose": "Synthetic regression coverage: operations controls.",
+      "in_release": true
+    },
+    {
+      "id": 82,
+      "active": true,
+      "path": "tests/test_package_release.py",
+      "category": "Regression tests",
+      "purpose": "Synthetic regression coverage: package release.",
+      "in_release": true
+    },
+    {
+      "id": 83,
+      "active": true,
+      "path": "tests/test_pilot_compare.py",
+      "category": "Regression tests",
+      "purpose": "Synthetic regression coverage: pilot compare.",
+      "in_release": true
+    },
+    {
+      "id": 84,
+      "active": true,
+      "path": "tests/test_saved_analysis.py",
+      "category": "Regression tests",
+      "purpose": "Synthetic regression coverage: saved analysis.",
+      "in_release": true
+    },
+    {
+      "id": 85,
+      "active": true,
+      "path": "tests/test_security_controls.py",
+      "category": "Regression tests",
+      "purpose": "Synthetic regression coverage: security controls.",
+      "in_release": true
+    },
+    {
+      "id": 86,
+      "active": true,
+      "path": "tests/test_smart_import.py",
+      "category": "Regression tests",
+      "purpose": "Synthetic regression coverage: smart import.",
+      "in_release": true
+    },
+    {
+      "id": 87,
+      "active": true,
+      "path": "tests/test_sql_refresh_runner.py",
+      "category": "Regression tests",
+      "purpose": "Synthetic regression coverage: sql refresh runner.",
+      "in_release": true
+    },
+    {
+      "id": 88,
+      "active": true,
+      "path": "tests/test_staging_acceptance.py",
+      "category": "Regression tests",
+      "purpose": "Synthetic regression coverage: staging acceptance.",
+      "in_release": true
+    },
+    {
+      "id": 89,
+      "active": true,
+      "path": "tests/test_stock_balance.py",
+      "category": "Regression tests",
+      "purpose": "Synthetic regression coverage: stock balance.",
+      "in_release": true
+    },
+    {
+      "id": 90,
+      "active": true,
+      "path": "tests/test_store_operations.py",
+      "category": "Regression tests",
+      "purpose": "Synthetic regression coverage: store operations.",
+      "in_release": true
+    },
+    {
+      "id": 91,
+      "active": true,
+      "path": "tests/test_structured_import.py",
+      "category": "Regression tests",
+      "purpose": "Synthetic regression coverage: structured import.",
+      "in_release": true
+    },
+    {
+      "id": 92,
+      "active": true,
+      "path": "tests/test_transform_studio.py",
+      "category": "Regression tests",
+      "purpose": "Synthetic regression coverage: transform studio.",
+      "in_release": true
+    },
+    {
+      "id": 93,
+      "active": true,
+      "path": "tests/test_verify_candidate.py",
+      "category": "Regression tests",
+      "purpose": "Synthetic regression coverage: verify candidate.",
+      "in_release": true
+    },
+    {
+      "id": 94,
+      "active": true,
+      "path": "tests/test_workspace.py",
+      "category": "Regression tests",
+      "purpose": "Synthetic regression coverage: workspace.",
+      "in_release": true
+    },
+    {
+      "id": 95,
+      "active": true,
+      "path": "tests/test_workspace_backup.py",
+      "category": "Regression tests",
+      "purpose": "Synthetic regression coverage: workspace backup.",
+      "in_release": true
+    },
+    {
+      "id": 96,
+      "active": true,
+      "path": "examples/ANSWER-KEY.md",
+      "category": "Synthetic fixtures",
+      "purpose": "Expected outputs for the bundled fictional reconciliation.",
+      "in_release": true
+    },
+    {
+      "id": 97,
+      "active": true,
+      "path": "examples/inventory/counts.csv",
+      "category": "Synthetic fixtures",
+      "purpose": "Fictional store count rows; no real inventory.",
+      "in_release": true
+    },
+    {
+      "id": 98,
+      "active": true,
+      "path": "examples/pilot/december-reference.csv",
+      "category": "Synthetic fixtures",
+      "purpose": "Expected results of synthetic December reference close.",
+      "in_release": true
+    },
+    {
+      "id": 99,
+      "active": true,
+      "path": "examples/pilot/october-orders.csv",
+      "category": "Synthetic fixtures",
+      "purpose": "Synthetic October purchase orders.",
+      "in_release": true
+    },
+    {
+      "id": 100,
+      "active": true,
+      "path": "examples/pilot/october-receipts-east.csv",
+      "category": "Synthetic fixtures",
+      "purpose": "Synthetic October East warehouse receipts.",
+      "in_release": true
+    },
+    {
+      "id": 101,
+      "active": true,
+      "path": "examples/pilot/october-receipts-west.csv",
+      "category": "Synthetic fixtures",
+      "purpose": "Synthetic October West warehouse receipts.",
+      "in_release": true
+    },
+    {
+      "id": 102,
+      "active": true,
+      "path": "examples/pilot/october-reference.csv",
+      "category": "Synthetic fixtures",
+      "purpose": "Expected results of synthetic October reference close.",
+      "in_release": true
+    },
+    {
+      "id": 103,
+      "active": true,
+      "path": "examples/pilot/README.md",
+      "category": "Synthetic fixtures",
+      "purpose": "Synthetic two-close pilot setup and validation.",
+      "in_release": true
+    },
+    {
+      "id": 104,
+      "active": true,
+      "path": "examples/sales-export.csv",
+      "category": "Synthetic fixtures",
+      "purpose": "Synthetic sales and returns export.",
+      "in_release": true
+    },
+    {
+      "id": 105,
+      "active": true,
+      "path": "examples/supplier-orders.csv",
+      "category": "Synthetic fixtures",
+      "purpose": "Synthetic supplier order lines.",
+      "in_release": true
+    },
+    {
+      "id": 106,
+      "active": true,
+      "path": "examples/warehouse-receiving.xlsx",
+      "category": "Synthetic fixtures",
+      "purpose": "Synthetic warehouse receiving workbook.",
+      "in_release": true
+    },
+    {
+      "id": 107,
+      "active": true,
+      "path": "tests/test_project_map.py",
+      "category": "Regression tests",
+      "purpose": "Regression tests for stable IDs, retired entries, exact map and release inclusion.",
+      "in_release": true
+    }
+  ]
+}

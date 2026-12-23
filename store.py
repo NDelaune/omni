@@ -276,6 +276,12 @@ def publish(db, who, name, data, tables, config, base):
     cfg = json.dumps(config, sort_keys=True)
     version = digest(data + b"\x00" + cfg.encode())
     previous = head(db, who, name)
+    if previous:
+        previous_config = json.loads(db.execute(
+            "SELECT config FROM revisions WHERE source=? AND version=?",
+            (previous["id"], previous["head"])).fetchone()[0])
+        if previous_config.get("approved_feed") is not None and config.get("approved_feed") is None:
+            raise ValueError("This name is reserved for an approved scheduled feed. Import a separate name.")
     if previous and previous["head"] == version:
         db.execute("UPDATE sources SET warning='' WHERE id=?", (previous["id"],))
         return version

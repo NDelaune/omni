@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "next_id": 108,
+  "next_id": 120,
   "files": [
     {
       "id": 1,
@@ -856,6 +856,102 @@
       "path": "tests/test_project_map.py",
       "category": "Regression tests",
       "purpose": "Regression tests for stable IDs, retired entries, exact map and release inclusion.",
+      "in_release": true
+    },
+    {
+      "id": 108,
+      "active": true,
+      "path": "inventory_forecast.py",
+      "category": "Application code",
+      "purpose": "Read-only reviewed stock-demand planning with evidence and uncertainty gates.",
+      "in_release": true
+    },
+    {
+      "id": 109,
+      "active": true,
+      "path": "docs/CONNECTED-RECOVERY.md",
+      "category": "Documentation",
+      "purpose": "Manager and operator walkthrough for the connected recovery candidate.",
+      "in_release": true
+    },
+    {
+      "id": 110,
+      "active": true,
+      "path": "docs/ENCRYPTED-RECOVERY.md",
+      "category": "Documentation",
+      "purpose": "Encrypted archive credentials, verification, safe offline restore and limits.",
+      "in_release": true
+    },
+    {
+      "id": 111,
+      "active": true,
+      "path": "docs/INVENTORY-FORECAST.md",
+      "category": "Documentation",
+      "purpose": "Evidence requirements and deterministic store reorder planning assumptions.",
+      "in_release": true
+    },
+    {
+      "id": 112,
+      "active": true,
+      "path": "docs/LIVE-DATA-INTEGRATION.md",
+      "category": "Documentation",
+      "purpose": "Configure and test scheduled approved file and SQL feed imports.",
+      "in_release": true
+    },
+    {
+      "id": 113,
+      "active": true,
+      "path": "scripts/approved_feed_runner.py",
+      "category": "Operations scripts",
+      "purpose": "Schedule approved SQL and local export snapshots with freshness and provenance checks.",
+      "in_release": true
+    },
+    {
+      "id": 114,
+      "active": true,
+      "path": "scripts/encrypted_backup.py",
+      "category": "Operations scripts",
+      "purpose": "Authenticated encrypted workspace backup, verification and offline recovery.",
+      "in_release": true
+    },
+    {
+      "id": 115,
+      "active": true,
+      "path": "scripts/storage_readiness.py",
+      "category": "Operations scripts",
+      "purpose": "Windows read-only check of selected BitLocker volume protection.",
+      "in_release": true
+    },
+    {
+      "id": 116,
+      "active": true,
+      "path": "tests/test_approved_feed_runner.py",
+      "category": "Regression tests",
+      "purpose": "Synthetic regression coverage: approved feed runner.",
+      "in_release": true
+    },
+    {
+      "id": 117,
+      "active": true,
+      "path": "tests/test_encrypted_backup.py",
+      "category": "Regression tests",
+      "purpose": "Synthetic regression coverage: encrypted backup.",
+      "in_release": true
+    },
+    {
+      "id": 118,
+      "active": true,
+      "path": "tests/test_inventory_forecast.py",
+      "category": "Regression tests",
+      "purpose": "Synthetic regression coverage: inventory forecast.",
+      "in_release": true
+    },
+    {
+      "id": 119,
+      "active": true,
+      "path": "tests/test_storage_readiness.py",
+      "category": "Regression tests",
+      "purpose": "Synthetic regression coverage: storage readiness.",
       "in_release": true
     }
   ]

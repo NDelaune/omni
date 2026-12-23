@@ -95,6 +95,19 @@ class ApprovedFeeds(unittest.TestCase):
         with contextlib.closing(store.connect(self.fx.db)) as db:
             self.assertEqual(db.execute("SELECT count(*) FROM revisions WHERE source=?",(first["id"],)).fetchone()[0],2)
 
+    def test_manual_import_cannot_strip_feed_binding(self):
+        import base64
+        import app
+        self.assertEqual(self.tick()["status"],"refreshed")
+        original=self.current()
+        raw=b"sku,quantity\\n00037,123\\n".replace(b"\\n",b"\n")
+        config=app.defaults(app.parse("manual.csv",raw)[0],"reference")
+        self.fx.call("import", {"name":self.m["snapshot"],
+             "data":base64.b64encode(raw).decode(),"base":original["version"],"config":config},status=400)
+        current=self.current()
+        self.assertEqual(current["version"],original["version"])
+        self.assertIn("approved_feed",current["config"])
+
     def test_duplicate_wrong_store_missing_stale_and_conflict_preserve_snapshot(self):
         self.assertEqual(self.tick()["status"],"refreshed")
         first=self.current()["version"]

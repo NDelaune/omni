@@ -1,6 +1,6 @@
 # Folder 1 — Omni master project map
 
-**107 active numbered files**. Labels begin at 0001 and are stable; they are references, not renamed files.
+**119 active numbered files**. Labels begin at 0001 and are stable; they are references, not renamed files.
 Read this first before modifying the application. The authoritative machine-readable index is [FILE-INDEX.json](FILE-INDEX.json).
 
 ## Start here
@@ -17,7 +17,9 @@ Omni is a local-first business import, inventory, reconciliation and data-engine
 | Product codes and corrections | **0021** [`inventory_identity.py`](../inventory_identity.py); **0019** [`inventory_correction.py`](../inventory_correction.py); **0023** [`inventory_movement.py`](../inventory_movement.py); **0020** [`inventory_discrepancy.py`](../inventory_discrepancy.py) |
 | Purchasing reconciliation | **0011** [`engine.py`](../engine.py); **0024** [`pilot_compare.py`](../pilot_compare.py); **0017** [`analysis_tools.py`](../analysis_tools.py); **0096** [`examples/ANSWER-KEY.md`](../examples/ANSWER-KEY.md) |
 | Security and access | **0013** [`security_controls.py`](../security_controls.py); **0006** [`store.py`](../store.py); **0050** [`docs/SECURITY-HARDENING.md`](../docs/SECURITY-HARDENING.md); **0085** [`tests/test_security_controls.py`](../tests/test_security_controls.py) |
-| Backup and release | **0063** [`scripts/workspace_backup.py`](../scripts/workspace_backup.py); **0059** [`scripts/package_release.py`](../scripts/package_release.py); **0062** [`scripts/verify_candidate.py`](../scripts/verify_candidate.py); **0029** [`.github/workflows/verify.yml`](../.github/workflows/verify.yml) |
+| Backup and release | **0114** [`scripts/encrypted_backup.py`](../scripts/encrypted_backup.py); **0115** [`scripts/storage_readiness.py`](../scripts/storage_readiness.py); **0063** [`scripts/workspace_backup.py`](../scripts/workspace_backup.py); **0059** [`scripts/package_release.py`](../scripts/package_release.py); **0110** [`docs/ENCRYPTED-RECOVERY.md`](../docs/ENCRYPTED-RECOVERY.md) |
+| Scheduled feed integration | **0113** [`scripts/approved_feed_runner.py`](../scripts/approved_feed_runner.py); **0025** [`sql_snapshot.py`](../sql_snapshot.py); **0060** [`scripts/sql_refresh_runner.py`](../scripts/sql_refresh_runner.py); **0112** [`docs/LIVE-DATA-INTEGRATION.md`](../docs/LIVE-DATA-INTEGRATION.md) |
+| Inventory forecast | **0108** [`inventory_forecast.py`](../inventory_forecast.py); **0023** [`inventory_movement.py`](../inventory_movement.py); **0027** [`stock_review.py`](../stock_review.py); **0111** [`docs/INVENTORY-FORECAST.md`](../docs/INVENTORY-FORECAST.md) |
 | Acceptance and next steps | **0034** [`COMPLETION-GUIDE.md`](../COMPLETION-GUIDE.md); **0058** [`STATUS.md`](../STATUS.md); **0047** [`docs/OPERATIONS-CONTROLS.md`](../docs/OPERATIONS-CONTROLS.md) |
 
 ## Full numbered directory
@@ -133,19 +135,31 @@ Each entry shows its exact repository-relative location and responsibility. **Re
 | 0105 | [`examples/supplier-orders.csv`](../examples/supplier-orders.csv) | Synthetic supplier order lines. | Synthetic fixtures | Release |
 | 0106 | [`examples/warehouse-receiving.xlsx`](../examples/warehouse-receiving.xlsx) | Synthetic warehouse receiving workbook. | Synthetic fixtures | Release |
 | 0107 | [`tests/test_project_map.py`](../tests/test_project_map.py) | Regression tests for stable IDs, retired entries, exact map and release inclusion. | Regression tests | Release |
+| 0108 | [`inventory_forecast.py`](../inventory_forecast.py) | Read-only reviewed stock-demand planning with evidence and uncertainty gates. | Application code | Release |
+| 0109 | [`docs/CONNECTED-RECOVERY.md`](../docs/CONNECTED-RECOVERY.md) | Manager and operator walkthrough for the connected recovery candidate. | Documentation | Release |
+| 0110 | [`docs/ENCRYPTED-RECOVERY.md`](../docs/ENCRYPTED-RECOVERY.md) | Encrypted archive credentials, verification, safe offline restore and limits. | Documentation | Release |
+| 0111 | [`docs/INVENTORY-FORECAST.md`](../docs/INVENTORY-FORECAST.md) | Evidence requirements and deterministic store reorder planning assumptions. | Documentation | Release |
+| 0112 | [`docs/LIVE-DATA-INTEGRATION.md`](../docs/LIVE-DATA-INTEGRATION.md) | Configure and test scheduled approved file and SQL feed imports. | Documentation | Release |
+| 0113 | [`scripts/approved_feed_runner.py`](../scripts/approved_feed_runner.py) | Schedule approved SQL and local export snapshots with freshness and provenance checks. | Operations scripts | Release |
+| 0114 | [`scripts/encrypted_backup.py`](../scripts/encrypted_backup.py) | Authenticated encrypted workspace backup, verification and offline recovery. | Operations scripts | Release |
+| 0115 | [`scripts/storage_readiness.py`](../scripts/storage_readiness.py) | Windows read-only check of selected BitLocker volume protection. | Operations scripts | Release |
+| 0116 | [`tests/test_approved_feed_runner.py`](../tests/test_approved_feed_runner.py) | Synthetic regression coverage: approved feed runner. | Regression tests | Release |
+| 0117 | [`tests/test_encrypted_backup.py`](../tests/test_encrypted_backup.py) | Synthetic regression coverage: encrypted backup. | Regression tests | Release |
+| 0118 | [`tests/test_inventory_forecast.py`](../tests/test_inventory_forecast.py) | Synthetic regression coverage: inventory forecast. | Regression tests | Release |
+| 0119 | [`tests/test_storage_readiness.py`](../tests/test_storage_readiness.py) | Synthetic regression coverage: storage readiness. | Regression tests | Release |
 
 ## Folder overview
 
-- `.` — 29 files: 0003, 0004, 0005, 0006, 0010, 0011, 0012, 0013, 0014, 0015, 0016, 0017, 0018, 0019, 0020, 0021, 0022, 0023, 0024, 0025, 0026, 0027, 0028, 0030, 0031, 0032, 0033, 0034, 0058
+- `.` — 30 files: 0003, 0004, 0005, 0006, 0010, 0011, 0012, 0013, 0014, 0015, 0016, 0017, 0018, 0019, 0020, 0021, 0022, 0023, 0024, 0025, 0026, 0027, 0028, 0030, 0031, 0032, 0033, 0034, 0058, 0108
 - `.github/workflows` — 1 files: 0029
 - `1` — 2 files: 0001, 0002
-- `docs` — 23 files: 0035, 0036, 0037, 0038, 0039, 0040, 0041, 0042, 0043, 0044, 0045, 0046, 0047, 0048, 0049, 0050, 0051, 0052, 0053, 0054, 0055, 0056, 0057
+- `docs` — 27 files: 0035, 0036, 0037, 0038, 0039, 0040, 0041, 0042, 0043, 0044, 0045, 0046, 0047, 0048, 0049, 0050, 0051, 0052, 0053, 0054, 0055, 0056, 0057, 0109, 0110, 0111, 0112
 - `examples` — 4 files: 0096, 0104, 0105, 0106
 - `examples/inventory` — 1 files: 0097
 - `examples/pilot` — 6 files: 0098, 0099, 0100, 0101, 0102, 0103
-- `scripts` — 5 files: 0059, 0060, 0061, 0062, 0063
+- `scripts` — 8 files: 0059, 0060, 0061, 0062, 0063, 0113, 0114, 0115
 - `static` — 3 files: 0007, 0008, 0009
-- `tests` — 33 files: 0064, 0065, 0066, 0067, 0068, 0069, 0070, 0071, 0072, 0073, 0074, 0075, 0076, 0077, 0078, 0079, 0080, 0081, 0082, 0083, 0084, 0085, 0086, 0087, 0088, 0089, 0090, 0091, 0092, 0093, 0094, 0095, 0107
+- `tests` — 37 files: 0064, 0065, 0066, 0067, 0068, 0069, 0070, 0071, 0072, 0073, 0074, 0075, 0076, 0077, 0078, 0079, 0080, 0081, 0082, 0083, 0084, 0085, 0086, 0087, 0088, 0089, 0090, 0091, 0092, 0093, 0094, 0095, 0107, 0116, 0117, 0118, 0119
 
 ## Keep the map updated
 

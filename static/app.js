@@ -1534,6 +1534,11 @@ function explore() {
         : node("p", "Save one from Sources → Group and summarize."),
     ),
     panel(
+      "Data relationships",
+      node("p", "Connect imported tables by a shared item or store code, and review matched, repeated and missing keys."),
+      btn("Connect two tables", dataRelationshipBuilder, "accent"),
+    ),
+    panel(
       "Original records",
       field("Search across documents and tables", sourceQuery),
       btn("Search all sources", find),
@@ -1542,6 +1547,102 @@ function explore() {
     ),
   ];
 }
+function dataRelationshipBuilder() {
+  const eligible = state.sources.filter((s) => !s.warning && !["Pages", "Paragraphs"].includes(s.config.table));
+  if (eligible.length < 2) {
+    modal(node("h2", "Connect two tables"),
+      node("p", "Import two visible, current tables first. Files with refresh warnings must be checked again before connecting."),
+      btn("Import a file", () => importer("Explore"), "accent"));
+    return;
+  }
+  const options = [["", "Choose a file"], ...eligible.map((s) => [String(s.id), s.name + " / " + s.config.table + " (" + s.owner + ")"])];
+  const leftFile = select(options, ""), rightFile = select(options, "");
+  const leftKey = select([["", "Choose a file first"]], ""), rightKey = select([["", "Choose a file first"]], "");
+  const mode = select([["many-to-one", "Many left rows to one right row"], ["one-to-one", "One row to one row"]], "many-to-one");
+  const result = box("");
+  const leftInfo = node("p", "Choose the table you want to keep every usable row from.");
+  const rightInfo = node("p", "Choose a lookup table with a unique key for each record.");
+  let generation = 0;
+  const clear = () => { ++generation; result.replaceChildren(); };
+  async function loadColumns(file, key, info) {
+    clear();
+    const expected = file.value;
+    key.replaceChildren(node("option", "Choose a key column"));
+    key.options[0].value = "";
+    key.disabled = true;
+    const src = eligible.find((s) => String(s.id) === expected);
+    if (!src) return;
+    try {
+      const meta = await api("relationship-columns", { id: src.id, version: src.version });
+      if (file.value !== expected || !key.isConnected) return;
+      const placeholder = node("option", "Choose a key column");
+      placeholder.value = "";
+      key.replaceChildren(placeholder);
+      for (const c of meta.columns) {
+        const o = node("option", c.label);
+        o.value = String(c.index);
+        key.append(o);
+      }
+      key.value = "";
+      key.disabled = false;
+      info.textContent = meta.table + " / " + meta.selected_rows + " selected rows before exclusions";
+    } catch (e) {
+      if (file.value === expected && key.isConnected) notice(e.message);
+    }
+  }
+  leftFile.onchange = () => loadColumns(leftFile, leftKey, leftInfo);
+  rightFile.onchange = () => loadColumns(rightFile, rightKey, rightInfo);
+  leftKey.onchange = rightKey.onchange = mode.onchange = clear;
+  leftKey.disabled = rightKey.disabled = true;
+  function spec(file, key) {
+    const source = eligible.find((s) => String(s.id) === file.value);
+    if (!source || key.value === "" || key.disabled) throw Error("Choose both imported files and both key columns.");
+    return { id: source.id, version: source.version, key: Number(key.value) };
+  }
+  const diagnostics = (side, name) => panel(name + " / " + side.name,
+    node("p", side.key_label),
+    grid(["Selected rows", "Usable rows", "Blank keys", "Excluded rows", "Formula keys omitted", "Duplicate keys", "Rows with duplicate keys", "Unmatched nonblank rows"],
+      [[side.selected_rows, side.usable_rows, side.blank_rows, side.excluded_rows, side.formula_key_rows, side.duplicate_keys, side.duplicate_rows, side.unmatched_rows]]),
+    ...(side.duplicate_sample.length ? [node("h3", "Repeated key examples"), grid(["Key", "Rows", "Locations"], side.duplicate_sample.map((r) => [r.key, r.rows, r.locations.join(", ")]))] : []),
+    ...(side.unmatched_sample.length ? [node("h3", "Unmatched key examples"), grid(["Key", "Rows", "Locations"], side.unmatched_sample.map((r) => [r.key, r.rows, r.locations.join(", ")]))] : []),
+    ...(side.blank_sample.length ? [node("p", "Blank key locations: " + side.blank_sample.join(", "))] : []),
+    ...(side.excluded_sample.length ? [node("p", "Excluded locations: " + side.excluded_sample.join(", "))] : []),
+    ...(side.formula_key_sample.length ? [node("p", "Formula key locations: " + side.formula_key_sample.join(", "))] : []));
+  const run = btn("Preview relationship", async () => {
+    const left = spec(leftFile, leftKey), right = spec(rightFile, rightKey);
+    const attempt = ++generation;
+    result.replaceChildren(node("p", "Checking the keys..."));
+    try {
+      const p = await api("relationship-preview", { left, right, cardinality: mode.value });
+      if (generation !== attempt || !result.isConnected) return;
+      result.replaceChildren(
+        node("h3", p.blocked ? "Relationship blocked" : "Relationship preview"),
+        box("grid", panel("Left: " + p.left.name, node("p", p.left.key_label)),
+          panel("Match to right: " + p.right.name, node("p", p.right.key_label))),
+        ...(p.blocked ? p.reasons.map((r) => node("p", r, "alert")) : [
+          box("metrics", metric("Matched left rows", p.matched_rows), metric("Unmatched left rows", p.unmatched_left_rows), metric("Unmatched right rows", p.unmatched_right_rows)),
+          node("p", p.result_rows + " result rows (one per usable left row). Blank keys never match. Unmatched left rows are retained."),
+          ...(p.preview.length ? [grid(["Key", "Status", "Left location", ...p.left_fields.map((v) => "Left " + v), "Right location", ...p.right_fields.map((v) => "Right " + v)],
+            p.preview.map((r) => [r.key, r.status, r.left_location, ...r.left_values, r.right_location, ...r.right_values]))] : [node("p", "No usable left rows in this selection.")]),
+          node("p", "Showing up to " + p.preview_limit + " rows, first five other columns per side, and clipped text for readability.")
+        ]),
+        diagnostics(p.left, "Left table"), diagnostics(p.right, "Right table"),
+        node("p", "Diagnostic examples are bounded; counts cover the complete selected range. This does not modify or combine your original files."));
+    } catch (e) {
+      if (generation === attempt) result.replaceChildren();
+      throw e;
+    }
+  }, "accent");
+  modal(node("h2", "Connect two tables"),
+    node("p", "Match two tables by an existing ID, such as a product or store code. Text must match exactly, including leading zeros, case and spaces."),
+    box("grid",
+      panel("1. Left table", field("Left imported table", leftFile), field("Left key column", leftKey), leftInfo),
+      panel("2. Right lookup table", field("Right imported table", rightFile), field("Right key column", rightKey), rightInfo)),
+    field("3. Relationship type", mode),
+    node("p", "Many-to-one keeps repeated left keys; both types require unique right keys. No rows are silently multiplied."),
+    run, result);
+}
+
 function cross() {
   const mapped = state.report.lines.flatMap((l) =>
     l.evidence.filter((e) => e.alias_confirmation),

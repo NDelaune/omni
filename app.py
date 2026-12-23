@@ -17,6 +17,7 @@ from urllib.parse import quote, urlsplit
 from waitress import create_server
 
 import batch_import
+import data_relationships
 import inventory
 import inventory_correction
 import inventory_discrepancy
@@ -543,6 +544,10 @@ class Application:
                             if len(hits) == 100:
                                 return {"hits": hits, "capped": True}
             return {"hits": hits, "capped": False}
+        if method == "POST" and path == "/api/relationship-columns":
+            return data_relationships.columns(db, who, b)
+        if method == "POST" and path == "/api/relationship-preview":
+            return data_relationships.preview(db, who, b)
         if method == "POST" and path == "/api/analysis-save":
             name = analysis_name(b["name"])
             source, cfg, table = analysis_source(db, who, b["id"])

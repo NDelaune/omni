@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "next_id": 125,
+  "next_id": 127,
   "files": [
     {
       "id": 1,
@@ -992,6 +992,22 @@
       "path": "docs/CONVERTER-BENCHMARK.md",
       "category": "Documentation",
       "purpose": "Measured 10,000-row conversion timings and exact value checks.",
+      "in_release": true
+    },
+    {
+      "id": 125,
+      "active": true,
+      "path": "docs/UPLOAD-BENCHMARK.md",
+      "category": "Documentation",
+      "purpose": "Exact 10 MiB upload and large workbook measurement with preserved safety limits.",
+      "in_release": true
+    },
+    {
+      "id": 126,
+      "active": true,
+      "path": "tests/test_upload_capacity.py",
+      "category": "Regression tests",
+      "purpose": "Synthetic regression coverage: upload capacity.",
       "in_release": true
     }
   ]

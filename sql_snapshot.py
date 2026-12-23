@@ -16,7 +16,7 @@ from pathlib import Path
 
 import app
 import store
-from extract import MAX_FILE, MAX_ROWS, table
+from extract import MAX_GENERATED_FILE as MAX_FILE, MAX_ROWS, table
 
 
 def ident(s):

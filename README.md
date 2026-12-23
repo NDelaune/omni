@@ -103,7 +103,7 @@ Your column names can differ from Omni’s. During import, select a record type 
 | **Sales** | Supplier, SKU, event, kind, quantity, unit | Use **sale** or **customer return** as the kind. Copies of the same transaction line should carry the same event ID and accounting values. |
 | **Reference** | No business-field mappings required | Keep a price list, inspection log or document available for searches and evidence lookup. |
 
-Choose the header and ending row from the populated rows shown in the preview. Keep identifiers such as `00042` intact. For an Excel workbook, select the sheet and detail range you intend to analyze. The pilot accepts files up to **5 MiB** and supports up to **40 active sources per company**.
+Choose the header and ending row from the populated rows shown in the preview. Keep identifiers such as `00042` intact. For an Excel workbook, select the sheet and detail range you intend to analyze. The pilot accepts uploaded source files up to **10 MiB** and supports up to **40 active sources per company**.
 
 ## How to read a balance
 

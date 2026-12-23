@@ -18,13 +18,13 @@ def publish_one(db, who, body, *, parse_file, default_config, normalize_name, au
     name = normalize_name(body.get("name"))
     encoded = body.get("data")
     if not isinstance(encoded, str) or not 0 < len(encoded) <= 4 * ((MAX_FILE + 2) // 3):
-        raise ValueError("Choose a nonempty file up to 5 MiB.")
+        raise ValueError("Choose a nonempty file up to 10 MiB.")
     try:
         data = base64.b64decode(encoded, validate=True)
     except (ValueError, binascii.Error) as exc:
         raise ValueError("The file could not be read. Select it again.") from exc
     if not 0 < len(data) <= MAX_FILE:
-        raise ValueError("Choose a nonempty file up to 5 MiB.")
+        raise ValueError("Choose a nonempty file up to 10 MiB.")
     metadata = store.validate_catalog(body["catalog"]) if "catalog" in body else None
 
     was_present = store.head(db, who, name) is not None

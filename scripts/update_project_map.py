@@ -71,6 +71,7 @@ PURPOSE = {
     "scripts/verify_conversion_matrix.py": "Independent synthetic 8-by-8 local HTTP matrix and output readback.",
     "docs/DOCUMENT-CONVERTER.md": "Input/output compatibility, preview steps, data preservation and limitations.",
     "docs/CONVERTER-BENCHMARK.md": "Measured 10,000-row conversion timings and exact value checks.",
+    "docs/UPLOAD-BENCHMARK.md": "Exact 10 MiB upload and large workbook measurement with preserved safety limits.",
     "docs/ENCRYPTED-RECOVERY.md": "Encrypted archive credentials, verification, safe offline restore and limits.",
     "docs/LIVE-DATA-INTEGRATION.md": "Configure and test scheduled approved file and SQL feed imports.",
     "docs/INVENTORY-FORECAST.md": "Evidence requirements and deterministic store reorder planning assumptions.",

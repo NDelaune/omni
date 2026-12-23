@@ -18,7 +18,7 @@ from pypdf import PdfWriter, PdfReader
 from pypdf.generic import DictionaryObject, NameObject, DecodedStreamObject
 
 import store
-from extract import extract, MAX_FILE
+from extract import extract, MAX_GENERATED_FILE as MAX_FILE
 from transform_studio import validate_headers, checked, MAX_COLUMNS, MAX_CELLS, MAX_TEXT
 
 MAX_CONVERTER_ROWS = 10_000

@@ -18,7 +18,7 @@ from urllib.request import Request, urlopen
 from openpyxl import Workbook, load_workbook
 
 ROOT = Path(__file__).resolve().parents[1]
-FILE_LIMIT = 5 * 1024 * 1024
+FILE_LIMIT = 10 * 1024 * 1024
 
 
 def check(condition, message):

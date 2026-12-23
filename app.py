@@ -88,7 +88,7 @@ def analysis_settings(body, cfg, table):
 
 def parse(name, data, isolated=False):
     if not 0 < len(data) <= MAX_FILE:
-        raise ValueError("Select a file between 1 byte and 5 MiB.")
+        raise ValueError("Select a file between 1 byte and 10 MiB.")
     if not SLOTS.acquire(timeout=2):
         raise ValueError("Import workers are busy. Retry in a moment.")
     try:
@@ -780,7 +780,7 @@ def main():
         app,
         host="127.0.0.1",
         port=args.port,
-        max_request_body_size=7 * 1024 * 1024,
+        max_request_body_size=security_controls.MAX_BODY,
         threads=6,
     )
     if not args.shared_origin and not args.serve_only:

@@ -12,7 +12,7 @@ import time
 from datetime import UTC, datetime, timedelta
 from urllib.parse import urlsplit
 
-MAX_BODY = 7 * 1024 * 1024
+MAX_BODY = 14 * 1024 * 1024  # includes base64 and bounded JSON metadata
 MAX_DEPTH = 32
 MAX_NODES = 200_000
 EVENTS = frozenset({"boundary-rejected", "authentication-rejected",

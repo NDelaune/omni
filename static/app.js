@@ -635,7 +635,7 @@ function batchImporter() {
         const status = node("p", item.name + " · Importing…");
         results.append(status);
         try {
-          if (!item.size || item.size > 5 * 1024 * 1024) throw Error("Choose a nonempty file up to 5 MiB.");
+          if (!item.size || item.size > 10 * 1024 * 1024) throw Error("Choose a nonempty file up to 10 MiB.");
           const data = await new Promise((resolve, reject) => {
             const reader = new FileReader();
             reader.onload = () => resolve(reader.result.split(",")[1]);
@@ -2365,8 +2365,8 @@ function importer(returnTab = "Sources") {
     "Preview file",
     async () => {
       const selected = file.files[0];
-      if (!selected || selected.size > 5 * 1024 * 1024)
-        throw Error("Choose a file smaller than or equal to 5 MB, then try again.");
+      if (!selected || selected.size > 10 * 1024 * 1024)
+        throw Error("Choose a file up to 10 MiB, then try again.");
       const data = await new Promise((res, rej) => {
         const reader = new FileReader();
         reader.onload = () => res(reader.result.split(",")[1]);
@@ -2390,7 +2390,7 @@ function importer(returnTab = "Sources") {
     node("h2", "Choose a file to import"),
     node(
       "p",
-      "CSV, TSV, XLSX, DOCX, text PDF, JSON, and XML · up to 5 MiB. Download an authorized AWS Quick export before importing. SQL snapshots can be imported by the administrator or uploaded from an approved export.",
+      "CSV, TSV, XLSX, DOCX, text PDF, JSON, and XML · up to 10 MiB. Download an authorized AWS Quick export before importing. SQL snapshots can be imported by the administrator or uploaded from an approved export.",
     ),
     field("Choose a file", file),
     field("Optional name in Omni (keeps the original file type)", catalogName),

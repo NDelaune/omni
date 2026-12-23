@@ -12,7 +12,8 @@ from pathlib import Path
 
 from defusedxml.ElementTree import fromstring, iterparse
 
-MAX_FILE = 5 * 1024 * 1024
+MAX_FILE = 10 * 1024 * 1024
+MAX_GENERATED_FILE = 5 * 1024 * 1024  # unchanged export/SQL snapshot cap
 MAX_EXPANDED = 24 * 1024 * 1024
 MAX_ROWS = 12000
 MAX_COLS = 128
@@ -262,7 +263,7 @@ def scalar_xml_records(data):
 
 def extract(name, data):
     if not 0 < len(data) <= MAX_FILE:
-        raise ValueError("Select a nonempty file up to 5 MiB.")
+        raise ValueError("Select a nonempty file up to 10 MiB.")
     ext = Path(name).suffix.lower()
     if ext in (".csv", ".tsv"):
         stream = io.StringIO(data.decode("utf-8-sig"), newline="")

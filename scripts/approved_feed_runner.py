@@ -24,7 +24,7 @@ import app
 import inventory
 import sql_snapshot
 import store
-from extract import MAX_FILE, MAX_COLS, MAX_CELLS, table
+from extract import MAX_GENERATED_FILE as MAX_FILE, MAX_COLS, MAX_CELLS, table
 
 MAX_MANIFEST = 64 * 1024
 MAX_ROWS = 5000

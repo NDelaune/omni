@@ -12,7 +12,7 @@ from openpyxl.cell import WriteOnlyCell
 from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
 
 import store
-from extract import extract, MAX_FILE
+from extract import extract, MAX_GENERATED_FILE as MAX_FILE
 
 MAX_ROWS = 5000
 MAX_COLUMNS = 64

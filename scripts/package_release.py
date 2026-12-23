@@ -65,6 +65,13 @@ inventory_identity.py
 inventory_correction.py
 inventory_movement.py
 security_controls.py
+database_export.py
+data_relationships.py
+transform_studio.py
+docs/DATABASE-EXPORT.md
+docs/DATA-RELATIONSHIPS.md
+docs/DATA-TRANSFORMATION.md
+docs/DATA-ENGINEERING.md
 docs/SECURITY-HARDENING.md
 stock_review.py
 stock_balance.py
@@ -84,7 +91,7 @@ store.py
 TEST_NAME = re.compile(r"tests/test_[A-Za-z0-9_]+\.py")
 REQUIRED = frozenset({
     "app.py", "engine.py", "store.py", "analysis_tools.py", "extract.py",
-    "sql_snapshot.py", "inventory.py", "inventory_discrepancy.py", "inventory_mappings.py", "inventory_identity.py", "inventory_correction.py", "inventory_movement.py", "security_controls.py", "stock_review.py", "stock_balance.py", "batch_import.py", "Start Omni.cmd", "requirements.txt", "static/app.js",
+    "sql_snapshot.py", "inventory.py", "inventory_discrepancy.py", "inventory_mappings.py", "inventory_identity.py", "inventory_correction.py", "inventory_movement.py", "security_controls.py", "database_export.py", "data_relationships.py", "transform_studio.py", "stock_review.py", "stock_balance.py", "batch_import.py", "Start Omni.cmd", "requirements.txt", "static/app.js",
     "static/index.html", "static/style.css", "tests/test_workspace.py",
     "examples/ANSWER-KEY.md", "examples/warehouse-receiving.xlsx",
     "examples/sales-export.csv", "examples/supplier-orders.csv",

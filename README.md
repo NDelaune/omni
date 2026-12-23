@@ -14,6 +14,10 @@ Start on the **Start here** screen. Open **Store inventory**, **My files**, or *
 
 New practice business controls: an import quality review gate, read-only discrepancy detective, and cross-store balancing suggestions. [Business controls guide](docs/BUSINESS-CONTROLS.md).
 
+The operations controls add approved product identities, reviewed inventory count reversals and an inventory movement ledger. [Operations controls](docs/OPERATIONS-CONTROLS.md). The local candidate also includes hardened request handling, access-key revocation checks and sampled security detection logs. [Security checklist](docs/SECURITY-HARDENING.md).
+
+In **Find information**, use the data engineering tools to preview cleanup steps, compare table relationships and export a standalone SQL database. [Data engineering guide](docs/DATA-ENGINEERING.md).
+
 ## What you can do in each workspace
 
 | Workspace | What you can do |

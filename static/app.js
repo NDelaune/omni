@@ -1582,6 +1582,77 @@ function databaseExportBuilder() {
   refreshPicker();
   modal(node("h2", "Build a SQLite database"), editor);
 }
+
+function transformationStudio() {
+  const usable = state.sources.filter((s) => {
+    const t = s.tables.find((x) => x.name === s.config.table);
+    return s.owner === state.user && !s.warning && t && !t.hidden
+      && !["Paragraphs", "Pages"].includes(t.name) && t.rows[s.config.header];
+  });
+  if (!usable.length) {
+    modal(node("h2", "Transform data"), node("p", "Import an owned file with a visible structured table first."));
+    return;
+  }
+  const byId = (v) => usable.find((s) => String(s.id) === v);
+  const source = select(usable.map((s) => [String(s.id), s.name]), String(usable[0].id));
+  const output = input("transformed.xlsx"), controls = box("");
+  function renderControls() {
+    const original = byId(source.value);
+    const table = original.tables.find((t) => t.name === original.config.table);
+    const headers = table.rows[original.config.header].values;
+    const opts = [["", "None"], ...headers.map((h, i) => [String(i), h || "(blank header)"])];
+    const append = select([["", "No second file"], ...usable.filter((s) => s.id !== original.id)
+      .map((s) => [String(s.id), s.name])], "");
+    const trim = select(opts, ""), dates = select(opts, ""), split = select(opts, "");
+    const format = select([["%Y-%m-%d", "YYYY-MM-DD"], ["%m/%d/%Y", "MM/DD/YYYY"],
+      ["%d/%m/%Y", "DD/MM/YYYY"]], "%Y-%m-%d");
+    const delimiter = input("-"), left = input("Part 1"), right = input("Part 2");
+    const duplicates = input("", "checkbox");
+    controls.replaceChildren(
+      node("p", "Steps run in order: append, trim, normalize dates, split, then remove exact duplicates. Ambiguous slash dates and formula or excluded rows are blocked."),
+      field("Append a compatible owned file (optional; same columns)", append),
+      box("grid", field("Trim outer whitespace from", trim),
+        field("Normalize dates in", dates), field("Original date format", format),
+        field("Split this column (keeps the original)", split), field("Exact delimiter", delimiter),
+        field("First new column name", left), field("Second new column name", right),
+        field("Remove exact duplicate rows after these changes", duplicates)),
+      btn("Preview new dataset", async () => {
+        const operations = [];
+        if (trim.value !== "") operations.push({kind: "trim", column: Number(trim.value)});
+        if (dates.value !== "") operations.push({kind: "normalize_date", column: Number(dates.value), format: format.value});
+        if (split.value !== "") operations.push({kind: "split", column: Number(split.value),
+          delimiter: delimiter.value, left: left.value, right: right.value});
+        if (duplicates.checked) operations.push({kind: "deduplicate"});
+        const body = {source: original.id, version: original.version, name: output.value.trim(), operations};
+        if (append.value) {
+          const another = byId(append.value);
+          body.append = {source: another.id, version: another.version};
+        }
+        const review = await api("transform-preview", body);
+        const confirmed = input("", "checkbox");
+        modal(node("h2", "Review new reference dataset"),
+          node("p", review.name + ": " + review.input_rows + " input rows, " + review.output_rows
+            + " output rows, " + review.duplicates_removed + " duplicates removed."),
+          node("p", "All output cells are literal text. Leading zeros and the original file remain intact. The new copy includes input revision IDs, table names and the recipe. Preview shows up to 12 rows."),
+          grid(review.headers, review.sample),
+          field("I reviewed the transformation and want a separate new file", confirmed),
+          box("actions", btn("Change settings", () => transformationStudio()),
+            btn("Save new reference dataset", async () => {
+              if (!confirmed.checked) throw Error("Confirm the reviewed dataset before saving.");
+              await api("transform-save", {...body, receipt: review.receipt, confirm: true});
+              $("dialog").close();
+              await refresh();
+              notice("Saved the new Reference dataset. The original remains unchanged.");
+            }, "accent")));
+      }, "accent")
+    );
+  }
+  source.onchange = renderControls;
+  renderControls();
+  modal(node("h2", "Data transformation studio"),
+    node("p", "Clean an imported table you own and save a separate Excel reference copy. No original data is overwritten."),
+    field("Source file", source), field("New filename (.xlsx)", output), controls);
+}
 function explore() {
   const sourceQuery = input(),
     hits = box("");
@@ -1629,6 +1700,7 @@ function explore() {
       "Explore",
       "Search order lines or inspect the original rows in any source.",
     ),
+    panel("Data transformation", node("p", "Clean and preview a new owned reference dataset."), btn("Open transformation studio", () => transformationStudio())),
     panel(
       "Database export",
       node("p", "Build a separate SQLite database from imported datasets you own."),

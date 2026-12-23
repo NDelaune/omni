@@ -17,6 +17,8 @@ from urllib.parse import quote, urlsplit
 from waitress import create_server
 
 import batch_import
+import database_export
+import data_relationships
 
 
 import inventory
@@ -26,6 +28,7 @@ import inventory_mappings
 import inventory_identity
 import inventory_movement
 import stock_review
+import transform_studio
 import security_controls
 import stock_balance
 import store
@@ -407,6 +410,10 @@ class Application:
             return inventory_movement.reconcile(db, who, b)
         if method == "POST" and path == "/api/inventory-discrepancy":
             return inventory_discrepancy.reconcile(db, who, b)
+        if method == "POST" and path == "/api/transform-preview":
+            return transform_studio.preview(db, who, b)
+        if method == "POST" and path == "/api/transform-save":
+            return transform_studio.save(db, who, b)
         if method == "POST" and path == "/api/catalog-entry":
             return store.set_catalog_entry(db, who, b["id"], b["catalog"])
         if method == "GET" and (m := re.fullmatch(r"/api/catalog-history/([0-9]{1,19})", path)):

@@ -103,7 +103,7 @@
       "active": true,
       "path": "security_controls.py",
       "category": "Application code",
-      "purpose": "Strict request parsing, authorization boundary, response headers and sampled detections.",
+      "purpose": "Strict request parsing, bounded quotas, authorization boundary, response headers and sampled detections.",
       "in_release": true
     },
     {

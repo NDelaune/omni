@@ -5,6 +5,8 @@ import json
 import unittest
 from unittest.mock import patch
 import base64
+import zipfile
+from concurrent.futures import ThreadPoolExecutor
 
 import app
 import security_controls as security
@@ -103,6 +105,92 @@ class HardenedBoundary(unittest.TestCase):
             with contextlib.closing(store.connect(self.fx.db)) as db, db:
                 self.fx.owner = store.issue(db, "acme", "owner")
                 self.assertEqual(db.execute("SELECT count(*) FROM sources").fetchone()[0],0)
+
+    def get(self, **changes):
+        return self.request(b"", REQUEST_METHOD="GET", **changes)
+
+    def test_rate_limit_refills_and_ignores_forwarded_headers(self):
+        tick = [0.0]
+        self.fx.api.quotas.peers = security.TokenBuckets(2, clock=lambda:tick[0])
+        for forwarded in ("192.0.2.1", "192.0.2.2"):
+            self.assertEqual(self.get(REMOTE_ADDR="127.0.0.1",
+                              HTTP_X_FORWARDED_FOR=forwarded)[0], 200)
+        status, headers, _ = self.get(REMOTE_ADDR="127.0.0.1", HTTP_X_FORWARDED_FOR="192.0.2.3")
+        self.assertEqual(status, 429)
+        self.assertEqual(headers["Retry-After"], "30")
+        self.assertEqual(self.get(REMOTE_ADDR="127.0.0.2")[0], 200)
+        tick[0] = 30.0
+        self.assertEqual(self.get(REMOTE_ADDR="127.0.0.1")[0], 200)
+        with contextlib.closing(store.connect(self.fx.db)) as db:
+            self.assertIn("rate-limited", {r["category"] for r in security.status(db)["events"]})
+
+    def test_account_quota_does_not_follow_spoofed_peer_and_is_separate(self):
+        self.fx.api.quotas.accounts = security.TokenBuckets(1)
+        self.assertEqual(self.get(REMOTE_ADDR="127.0.0.1")[0], 200)
+        self.assertEqual(self.get(REMOTE_ADDR="127.0.0.2")[0], 429)
+        self.assertEqual(self.get(HTTP_AUTHORIZATION="Bearer "+self.fx.reader,
+                                      REMOTE_ADDR="127.0.0.2")[0], 200)
+
+    def test_expensive_requests_have_separate_quota_before_parsing(self):
+        self.fx.api.quotas.expensive = security.TokenBuckets(1)
+        payload=json.dumps({"name":"test.csv","data":base64.b64encode(b"sku,qty\n00007,2\n").decode()}).encode()
+        self.assertEqual(self.request(payload, PATH_INFO="/api/preview")[0],200)
+        with patch("app.parse") as parser:
+            self.assertEqual(self.request(payload, PATH_INFO="/api/preview")[0],429)
+            parser.assert_not_called()
+        self.assertEqual(self.get()[0],200)
+
+    def test_bucket_capacity_and_concurrency(self):
+        tick=[0.0]
+        bucket=security.TokenBuckets(4, max_keys=2, clock=lambda:tick[0])
+        def try_request(_):
+            try:
+                bucket.consume("same")
+                return True
+            except security.RateLimited:
+                return False
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            self.assertEqual(sum(pool.map(try_request,range(20))),4)
+        bucket.consume("other")
+        with self.assertRaises(security.RateLimited):
+            bucket.consume("new")
+        self.assertEqual(len(bucket.entries),2)
+        tick[0]=60
+        bucket.consume("new")
+        self.assertLessEqual(len(bucket.entries),2)
+
+    def test_shared_mode_requires_expiring_keys_and_status_has_no_identity(self):
+        self.fx.api = app.Application(self.fx.db, "http://localhost", shared=True)
+        self.assertEqual(self.get()[0],403)
+        with contextlib.closing(store.connect(self.fx.db)) as db, db:
+            key=store.issue(db,"acme","owner",ttl_days=30)
+            store.revoke_key(db,"acme","reader")
+            statuses=store.key_status(db)
+            self.assertEqual(statuses, {"total":3,"revoked":1,"no_expiry":1,"expired":0,"active_expiring":1})
+        self.assertEqual(self.get(HTTP_AUTHORIZATION="Bearer "+key)[0],200)
+        self.assertNotIn("acme",json.dumps(statuses))
+
+    def test_unsafe_office_parts_rejected_before_import_and_original_retained(self):
+        original = (app.ROOT / "examples" / "warehouse-receiving.xlsx").read_bytes()
+        payload={"name":"safe.xlsx","data":base64.b64encode(original).decode()}
+        self.fx.call("batch-import",payload)
+        baseline=self.fx.call("workspace")["sources"][0]
+        for filename, contents in (
+                ("xl/embeddings/fixture.bin", b"synthetic"),
+                ("XL/WORKBOOK.XML", b"<fixture/>"),
+                ("xl/extra.xml", b"<!DOCTYPE fixture><fixture/>"),
+                ("xl/activeX/fixture.xml", b"<fixture/>")):
+            with self.subTest(filename=filename):
+                buf=io.BytesIO(original)
+                with zipfile.ZipFile(buf,"a") as z:
+                    z.writestr(filename,contents)
+                replacement={**payload,"data":base64.b64encode(buf.getvalue()).decode()}
+                self.fx.call("preview",replacement,status=400)
+                self.fx.call("batch-import",{**replacement,"name":"unsafe.xlsx"},status=400)
+                current = self.fx.call("workspace")["sources"]
+                self.assertEqual(len(current),1)
+                self.assertEqual(current[0]["version"],baseline["version"])
+                self.assertEqual(self.fx.call(f"source/{baseline['id']}/original"),original)
 
 if __name__=="__main__":
     unittest.main()

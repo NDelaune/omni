@@ -28,9 +28,9 @@ class SharedStagingAcceptance(unittest.TestCase):
         self.path = self.directory / "staging.sqlite3"
         self.server = app.Application(self.path, ORIGIN, shared=True)
         with closing(store.connect(self.path)) as db, db:
-            self.owner = store.issue(db, "Fictional North", "owner")
-            self.reader = store.issue(db, "Fictional North", "reviewer")
-            self.outsider = store.issue(db, "Fictional South", "reviewer")
+            self.owner = store.issue(db, "Fictional North", "owner", ttl_days=30)
+            self.reader = store.issue(db, "Fictional North", "reviewer", ttl_days=30)
+            self.outsider = store.issue(db, "Fictional South", "reviewer", ttl_days=30)
         # Exercise the real file parser with only bundled fiction. This is not
         # evidence that the Docker runtime or its isolation was exercised.
         parse = app.parse

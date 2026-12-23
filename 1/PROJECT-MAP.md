@@ -38,7 +38,7 @@ Each entry shows its exact repository-relative location and responsibility. **Re
 | 0010 | [`extract.py`](../extract.py) | Bounded extraction of spreadsheets, CSV, documents and structured records. | Application code | Release |
 | 0011 | [`engine.py`](../engine.py) | Deterministic purchasing reconciliation, normalization and evidence calculations. | Application code | Release |
 | 0012 | [`inventory.py`](../inventory.py) | Store identity, access, count previews, saved inventory and history. | Application code | Release |
-| 0013 | [`security_controls.py`](../security_controls.py) | Strict request parsing, authorization boundary, response headers and sampled detections. | Application code | Release |
+| 0013 | [`security_controls.py`](../security_controls.py) | Strict request parsing, bounded quotas, authorization boundary, response headers and sampled detections. | Application code | Release |
 | 0014 | [`database_export.py`](../database_export.py) | Preview and build portable SQLite tables with types and validated primary/foreign keys. | Application code | Release |
 | 0015 | [`data_relationships.py`](../data_relationships.py) | Read-only exact-key table relationship preview and mismatch diagnostics. | Application code | Release |
 | 0016 | [`transform_studio.py`](../transform_studio.py) | Preview and save new literal-text XLSX datasets with transformation provenance. | Application code | Release |

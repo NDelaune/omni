@@ -6,6 +6,7 @@ import json
 import os
 import re
 import sys
+import stat
 import zipfile
 from pathlib import Path
 
@@ -40,6 +41,52 @@ def table(name, entries, hidden=False):
             }
         )
     return {"name": name, "rows": rows, "hidden": hidden}
+
+
+def check_office_archive(archive):
+    """Reject ambiguous archive structure and active content before Office parsing."""
+    parts = archive.infolist()
+    if len(parts) > 1500 or sum(p.file_size for p in parts) > MAX_EXPANDED:
+        raise ValueError("Expanded document exceeds the import limit.")
+    seen = set()
+    nodes = 0
+    for p in parts:
+        name = p.filename
+        normalized = name.rstrip("/")
+        pieces = normalized.split("/")
+        folded = normalized.casefold()
+        if (p.orig_filename != name or not normalized or len(name) > 300
+                or any(not x or x in {".", ".."} for x in pieces)
+                or any(c in name for c in ("\\", ":"))
+                or any(ord(c) < 32 or ord(c) == 127 for c in name)
+                or folded in seen
+                or stat.S_ISLNK(p.external_attr >> 16)):
+            raise ValueError("Office archive contains unsupported or ambiguous entries.")
+        seen.add(folded)
+        if (p.flag_bits & 1 or "vbaproject" in folded
+                or any(c in {"activex", "embeddings", "macrosheets"} for c in folded.split("/"))
+                or folded.endswith((".exe", ".dll", ".vbs", ".js", ".hta", ".ps1", ".bat", ".cmd"))):
+            raise ValueError("Office archive contains encrypted or active content.")
+        if p.compress_type not in {zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED}:
+            raise ValueError("Office archive uses unsupported compression.")
+        if p.is_dir():
+            continue
+        with archive.open(p) as part:
+            if folded.endswith((".xml", ".rels")):
+                # Validate all XML before delegating to third-party readers.
+                # Count only end events, clear elements, and disallow DTDs/entities.
+                for _, elem in iterparse(part, forbid_dtd=True, forbid_entities=True, forbid_external=True):
+                    nodes += 1
+                    if folded == "[content_types].xml" or folded.endswith(".rels"):
+                        content = (elem.get("ContentType", "") + " " + elem.get("Type", "")).casefold()
+                        if any(marker in content for marker in ("macroenabled", "vbaproject", "activex", "oleobject", "macrosheet")):
+                            raise ValueError("Office archive contains encrypted or active content.")
+                    if nodes > 600_000:
+                        raise ValueError("Office archive exceeds the XML complexity limit.")
+                    elem.clear()
+            else:
+                while part.read(64 * 1024):
+                    pass
 
 
 def workbook(data, archive):
@@ -233,16 +280,7 @@ def extract(name, data):
         result = [record_table(records)]
     elif ext in (".xlsx", ".docx"):
         with zipfile.ZipFile(io.BytesIO(data)) as archive:
-            parts = archive.infolist()
-            if len(parts) > 1500 or sum(p.file_size for p in parts) > MAX_EXPANDED:
-                raise ValueError("Expanded document exceeds the import limit.")
-            if any(
-                p.flag_bits & 1 or p.filename.lower().endswith("vbaproject.bin")
-                for p in parts
-            ):
-                raise ValueError(
-                    "Encrypted and macro-enabled documents are unsupported."
-                )
+            check_office_archive(archive)
             result = workbook(data, archive) if ext == ".xlsx" else document(archive)
     elif ext == ".pdf":
         from pypdf import PdfReader
@@ -311,6 +349,7 @@ if __name__ == "__main__":
                     "Structured ",
                     "File exceeds",
                     "Expanded ",
+                    "Office archive ",
                     "Encrypted ",
                     "Supported ",
                     "No readable",

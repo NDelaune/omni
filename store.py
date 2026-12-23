@@ -88,14 +88,27 @@ def revoke_key(db, tenant, user):
     return True
 
 
-def authenticate(db, token):
+def authenticate(db, token, *, require_expiry=False):
     return db.execute(
         """SELECT a.tenant,a.user FROM accounts a
            LEFT JOIN account_key_state k ON k.tenant=a.tenant AND k.user=a.user
            WHERE a.token=? AND k.revoked_at IS NULL
-           AND (k.expires_at IS NULL OR k.expires_at > ?)""",
-        (digest(token.encode()), now()),
+           AND (k.expires_at IS NULL OR k.expires_at > ?)
+           AND (?=0 OR k.expires_at IS NOT NULL)""",
+        (digest(token.encode()), now(), int(require_expiry)),
     ).fetchone()
+
+
+def key_status(db):
+    """Server-console summary only; never selects token digests or user names."""
+    moment = now()
+    return dict(db.execute("""SELECT COUNT(*) AS total,
+        COUNT(CASE WHEN k.revoked_at IS NOT NULL THEN 1 END) AS revoked,
+        COUNT(CASE WHEN k.revoked_at IS NULL AND k.expires_at IS NULL THEN 1 END) AS no_expiry,
+        COUNT(CASE WHEN k.revoked_at IS NULL AND k.expires_at <= ? THEN 1 END) AS expired,
+        COUNT(CASE WHEN k.revoked_at IS NULL AND k.expires_at > ? THEN 1 END) AS active_expiring
+        FROM accounts a LEFT JOIN account_key_state k ON a.tenant=k.tenant AND a.user=k.user""",
+        (moment, moment)).fetchone())
 
 
 def digest(b):

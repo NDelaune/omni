@@ -67,6 +67,8 @@ class StoreOperations(unittest.TestCase):
         self.assertEqual(self.batch("catalog.csv", "sku,qty\nA,3\n")["status"], "unchanged")
         self.batch("catalog.csv", "sku,qty\nA,8\n", status=400)
         self.assertEqual(self.fx.call(f"source/{first['source_id']}/original"), b"sku,qty\nA,3\n")
+        with contextlib.closing(store.connect(self.fx.db)) as db, db:
+            self.clerk = store.issue(db, "acme", "clerk", ttl_days=30)
         self.fx.api = app.Application(self.fx.db, "http://localhost", shared=True)
         self.fx.call("inventory-store", {"name": "Unassigned shop"}, key=self.clerk, status=403)
         self.assertEqual(self.fx.call("inventory-stores", key=self.clerk)["stores"], [])

@@ -56,7 +56,7 @@ PURPOSE = {
     "inventory_movement.py": "Approved movement ledger and expected-stock reconciliation.",
     "stock_balance.py": "Read-only cross-store balancing suggestions with donor limits.",
     "stock_review.py": "Inventory attention, recent counts and low-stock review.",
-    "security_controls.py": "Strict request parsing, authorization boundary, response headers and sampled detections.",
+    "security_controls.py": "Strict request parsing, bounded quotas, authorization boundary, response headers and sampled detections.",
     "sql_snapshot.py": "Approved read-only relational database snapshot import.",
     "pilot_compare.py": "Independent purchasing-close reference comparison.",
     "scripts/package_release.py": "Build and verify allowlisted release ZIP and checksum manifest.",

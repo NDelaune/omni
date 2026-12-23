@@ -168,6 +168,7 @@ class Application:
         self.path, self.origin, self.shared = path, origin, shared
         store.initialize(path)
         self.security_events = security_controls.SecurityEvents(path)
+        self.quotas = security_controls.RequestQuotas()
 
     def __call__(self, e, start):
         status = "200 OK"
@@ -187,13 +188,15 @@ class Application:
                 }[file.suffix]
                 payload = file.read_bytes()
             else:
+                self.quotas.before_auth(e)
                 with contextlib.closing(store.connect(self.path)) as db, db:
                     event = "authentication-rejected"
                     token = security_controls.bearer(e.get("HTTP_AUTHORIZATION", ""))
-                    user = store.authenticate(db, token)
+                    user = store.authenticate(db, token, require_expiry=self.shared)
                     if not user:
                         raise PermissionError()
                     who = tuple(user)
+                    self.quotas.authenticated(who, path)
                     event = "authorization-denied"
                     if method == "POST":
                         body = security_controls.read_json(e)
@@ -218,6 +221,11 @@ class Application:
                 "403 Forbidden",
                 b'{"error":"Access denied. Open your workspace with a valid access key."}',
             )
+        except security_controls.RateLimited as exc:
+            self.security_events.record("rate-limited")
+            status = exc.status
+            headers.append(("Retry-After", str(exc.retry_after)))
+            payload = json.dumps({"error": str(exc)}).encode()
         except security_controls.RequestRejected as exc:
             self.security_events.record("input-rejected")
             status = exc.status
@@ -244,9 +252,8 @@ class Application:
         )
         return [payload]
 
-    @staticmethod
-    def check_session(db, who, token):
-        current = store.authenticate(db, token)
+    def check_session(self, db, who, token):
+        current = store.authenticate(db, token, require_expiry=self.shared)
         if current is None or tuple(current) != who:
             raise PermissionError()
 
@@ -706,6 +713,7 @@ def main():
     keys = p.add_mutually_exclusive_group()
     keys.add_argument("--issue-key", nargs=2, metavar=("COMPANY", "USER"))
     keys.add_argument("--revoke-key", nargs=2, metavar=("COMPANY", "USER"))
+    keys.add_argument("--key-status", action="store_true", help="Show aggregate key expiry/revocation status, without keys or identities.")
     keys.add_argument("--security-status", action="store_true", help="Show local sampled security detections without secrets.")
     keys.add_argument("--create-store", nargs=3, metavar=("COMPANY", "OWNER", "STORE"),
                       help="Provision a store for an existing account from the server console.")
@@ -727,6 +735,10 @@ def main():
     if args.shared_origin and not security_controls.shared_origin_valid(origin):
         p.error("Use a public HTTPS origin without a path.")
     app = Application(args.db, origin, bool(args.shared_origin))
+    if args.key_status:
+        with contextlib.closing(store.connect(args.db)) as db:
+            print(json.dumps(store.key_status(db), indent=2))
+        return
     if args.security_status:
         with contextlib.closing(store.connect(args.db)) as db:
             print(json.dumps(security_controls.status(db), indent=2))

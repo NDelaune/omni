@@ -1,5 +1,7 @@
 """Small defensive HTTP boundary and privacy-preserving sampled security events."""
 import json
+import ipaddress
+from collections import OrderedDict
 from contextlib import closing
 import logging
 import math
@@ -14,7 +16,7 @@ MAX_BODY = 7 * 1024 * 1024
 MAX_DEPTH = 32
 MAX_NODES = 200_000
 EVENTS = frozenset({"boundary-rejected", "authentication-rejected",
-                    "authorization-denied", "input-rejected", "internal-error"})
+                    "authorization-denied", "input-rejected", "internal-error", "rate-limited"})
 TOKEN = re.compile(r"(?i:Bearer) ([a-zA-Z0-9_-]{43})\Z")
 
 
@@ -22,6 +24,69 @@ class RequestRejected(ValueError):
     def __init__(self, message, status="400 Bad Request"):
         super().__init__(message)
         self.status = status
+
+
+class RateLimited(RequestRejected):
+    def __init__(self, retry_after):
+        super().__init__("Workspace is busy. Wait briefly and try again.", "429 Too Many Requests")
+        self.retry_after = retry_after
+
+
+class TokenBuckets:
+    """Bounded, thread-safe, in-process quotas. No raw bearer keys or disk state."""
+    def __init__(self, capacity, period=60, max_keys=2048, clock=time.monotonic):
+        self.capacity, self.period, self.max_keys = capacity, period, max_keys
+        self.clock = clock
+        self.lock = threading.Lock()
+        self.entries = OrderedDict()
+
+    def consume(self, key):
+        with self.lock:
+            now = self.clock()
+            if key not in self.entries:
+                # Entries ordered by last access; a full refill makes them disposable.
+                while self.entries and now - next(iter(self.entries.values()))[1] >= self.period:
+                    self.entries.popitem(last=False)
+                if len(self.entries) >= self.max_keys:
+                    raise RateLimited(max(1, math.ceil(self.period - (now - next(iter(self.entries.values()))[1]))))
+                balance, last = self.capacity, now
+            else:
+                balance, last = self.entries.pop(key)
+            balance = min(self.capacity, balance + max(0, now-last)*self.capacity/self.period)
+            if balance < 1:
+                self.entries[key] = (balance, now)
+                raise RateLimited(max(1, math.ceil((1-balance)*self.period/self.capacity)))
+            self.entries[key] = (balance-1, now)
+
+
+EXPENSIVE_ROUTES = frozenset({
+    "/api/preview", "/api/import", "/api/batch-import", "/api/sample",
+    "/api/sql-export-preview", "/api/sql-export-download", "/api/transform-preview",
+    "/api/transform-save", "/api/relationship-preview", "/api/workbook",
+    "/api/inventory-movement-preview", "/api/inventory-movement-save",
+})
+
+
+class RequestQuotas:
+    def __init__(self):
+        self.global_api = TokenBuckets(600, max_keys=1)
+        self.peers = TokenBuckets(240)
+        self.accounts = TokenBuckets(120)
+        self.expensive = TokenBuckets(30)
+
+    def before_auth(self, environ):
+        self.global_api.consume("api")
+        # Only transport peer, never caller-supplied forwarding headers.
+        try:
+            peer = str(ipaddress.ip_address(environ.get("REMOTE_ADDR", "")))
+        except ValueError:
+            peer = "unknown"
+        self.peers.consume(peer)
+
+    def authenticated(self, who, path):
+        self.accounts.consume(who)
+        if path in EXPENSIVE_ROUTES:
+            self.expensive.consume(who)
 
 
 def bearer(header):

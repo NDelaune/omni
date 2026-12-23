@@ -17,7 +17,8 @@ from urllib.parse import quote, urlsplit
 from waitress import create_server
 
 import batch_import
-import data_relationships
+
+
 import inventory
 import inventory_correction
 import inventory_discrepancy
@@ -315,6 +316,12 @@ class Application:
             )
         db.execute("BEGIN IMMEDIATE" if method == "POST" else "BEGIN")
         self.check_session(db, who, token)
+        if method == "POST" and path == "/api/sql-export-describe":
+            return database_export.describe(db, who, b)
+        if method == "POST" and path == "/api/sql-export-preview":
+            return database_export.preview(db, who, b)
+        if method == "POST" and path == "/api/sql-export-download":
+            return database_export.download(db, who, b)
         if method == "GET" and path == "/api/inventory-stores":
             return {"stores": inventory.stores(db, who)}
         if method == "POST" and path == "/api/inventory-store":

@@ -1439,6 +1439,149 @@ async function browse(s) {
     out,
   );
 }
+function databaseExportBuilder() {
+  const sources = state.sources.filter(s => s.owner === state.user && !s.warning &&
+    !["Pages", "Paragraphs"].includes(s.config.table));
+  const tables = [];
+  const relationships = [];
+  const picker = select([], "");
+  const tableCards = box("");
+  const relationCards = box("");
+  const allColumns = () => tables.flatMap(t => t.columns.filter(c => c.use.checked).map(c => ({
+    value: t.source.id + ":" + c.index,
+    label: t.name.value + "." + c.name.value,
+    t, c
+  })));
+  function refreshRelations() {
+    const cols = allColumns();
+    for (const r of relationships) {
+      const oldChild = r.child.value, oldParent = r.parent.value;
+      const opts = [["", "Choose a column"], ...cols.map(c => [c.value, c.label])];
+      const parents = [["", "Choose a primary key"], ...cols.filter(c => c.t.primary.value === String(c.c.index)).map(c => [c.value, c.label])];
+      for (const [control, choices, prior] of [[r.child, opts, oldChild], [r.parent, parents, oldParent]]) {
+        control.replaceChildren();
+        for (const [v, label] of choices) {
+          const opt = node("option", label);
+          opt.value = v;
+          control.append(opt);
+        }
+        control.value = choices.some(o => o[0] === prior) ? prior : "";
+      }
+    }
+  }
+  function refreshPicker() {
+    picker.replaceChildren();
+    for (const [v, label] of [["", "Choose an imported file"], ...sources
+      .filter(s => !tables.some(t => t.source.id === s.id)).map(s => [String(s.id), s.name])]) {
+      const opt = node("option", label);
+      opt.value = v;
+      picker.append(opt);
+    }
+  }
+  function refreshPrimary(t) {
+    const old = t.primary.value;
+    const opts = [["", "No primary key"], ...t.columns.filter(c => c.use.checked).map(c => [String(c.index), c.name.value])];
+    t.primary.replaceChildren();
+    for (const [v, label] of opts) {
+      const opt = node("option", label);
+      opt.value = v;
+      t.primary.append(opt);
+    }
+    t.primary.value = opts.some(o => o[0] === old) ? old : "";
+    refreshRelations();
+  }
+  function addRelationship() {
+    if (relationships.length === 24) throw Error("Up to 24 relationships are supported.");
+    if (tables.length < 2) throw Error("Add two datasets first.");
+    const r = {child: select([], ""), parent: select([], "")};
+    r.card = box("panel", field("Related column", r.child), field("References primary key", r.parent),
+      btn("Remove relationship", () => {
+        relationships.splice(relationships.indexOf(r), 1);
+        r.card.remove();
+      }));
+    relationships.push(r);
+    relationCards.append(r.card);
+    refreshRelations();
+  }
+  async function addTable() {
+    if (!picker.value) throw Error("Choose an imported file.");
+    if (tables.length === 8) throw Error("Up to eight datasets are supported.");
+    const source = sources.find(s => String(s.id) === picker.value);
+    const info = await api("sql-export-describe", {source_id: source.id, version: source.version});
+    let label = info.table_name, n = 2;
+    while (tables.some(t => t.name.value.toLowerCase() === label.toLowerCase())) {
+      label = info.table_name.slice(0, 50) + "_" + n++;
+    }
+    const t = {source, name: input(label), primary: select([], ""), columns: []};
+    t.name.onchange = refreshRelations;
+    t.primary.onchange = refreshRelations;
+    t.columns = info.columns.map(c => {
+      const use = input("", "checkbox");
+      use.checked = c.index < 40;
+      use.setAttribute("aria-label", "Include " + c.header);
+      const name = input(c.name);
+      name.setAttribute("aria-label", "SQL name for " + c.header);
+      const type = select([["TEXT", "Text (preserves item codes)"], ["INTEGER", "Whole number"], ["REAL", "Decimal (approximate)"]], "TEXT");
+      type.setAttribute("aria-label", "Data type for " + c.header);
+      use.onchange = name.onchange = () => refreshPrimary(t);
+      return {...c, use, name, type};
+    });
+    t.card = box("panel", node("h3", source.name), node("p", "Table: " + info.table + " · " + info.candidate_rows + " candidate rows"),
+      field("SQL table name", t.name),
+      info.columns.length > 40 ? node("p", "The first 40 columns are selected. Adjust the selection if you need different columns.") : node("p", "Choose the columns you want to keep."),
+      grid(["Include", "Original heading", "SQL name", "Data type"], t.columns.map(c => [c.use, c.header, c.name, c.type])),
+      field("Primary key (optional)", t.primary),
+      btn("Remove dataset", () => {
+        tables.splice(tables.indexOf(t), 1);
+        t.card.remove();
+        refreshPicker();
+        refreshRelations();
+      }));
+    tables.push(t);
+    tableCards.append(t.card);
+    refreshPrimary(t);
+    refreshPicker();
+  }
+  const editor = box("", node("p", "Choose your own imported tables, name the fields, and set any keys. Your original imports will stay unchanged. An exported file is a separate copy; protect it like the original data."),
+    field("Imported dataset", picker), btn("Add dataset", addTable), tableCards,
+    node("h3", "Optional relationships"),
+    node("p", "A foreign key must reference another selected primary key. Unmatched codes block the export; use text for item codes with leading zeros."),
+    relationCards, btn("Add relationship", addRelationship),
+    btn("Preview database", async () => {
+      const settings = {tables: tables.map(t => ({
+        source_id: t.source.id, version: t.source.version, name: t.name.value,
+        columns: t.columns.filter(c => c.use.checked).map(c => ({index: c.index, name: c.name.value, type: c.type.value})),
+        primary_key: t.primary.value === "" ? null : t.columns.find(c => String(c.index) === t.primary.value)?.name.value
+      })), relationships: relationships.map(r => {
+        const cols = allColumns(), c = cols.find(x => x.value === r.child.value), p = cols.find(x => x.value === r.parent.value);
+        if (!c || !p) throw Error("Choose both columns for every relationship, or remove the incomplete relationship.");
+        return {table: c.t.name.value, column: c.c.name.value, references_table: p.t.name.value, references_column: p.c.name.value};
+      })};
+      const preview = await api("sql-export-preview", settings);
+      const previewCards = preview.tables.map(t => panel(t.name,
+        node("p", t.source + " · " + t.row_count + " rows · " + t.skipped_count + " hidden/total rows skipped"),
+        grid(["SQL column", "Source heading", "Type", "Key"], t.columns.map(c => [c.name, c.header, c.type, t.primary_key === c.name ? "Primary key" : ""])),
+        node("p", "First five rows (long values shortened for display). Blank cells become NULL."),
+        grid(t.columns.map(c => c.name), t.preview.map(row => row.map(v => v === null ? "NULL" : v)))));
+      modal(node("h2", "Review your SQLite database"),
+        node("p", "All selected rows and keys were validated. Only selected data will be included. A separate download is not encrypted or controlled by Omni."),
+        ...previewCards,
+        preview.relationships.length ? panel("Foreign keys", grid(["Column", "References"], preview.relationships.map(r => [r.table + "." + r.column, r.references_table + "." + r.references_column]))) : node("p", "No foreign-key relationships selected."),
+        box("actions", btn("Back to settings", () => modal(node("h2", "Build a SQLite database"), editor)),
+          btn("Download SQLite database", async () => {
+            const blob = await api("sql-export-download", {...settings, receipt: preview.receipt}, true);
+            const url = URL.createObjectURL(blob);
+            const a = node("a");
+            a.href = url;
+            a.download = "omni-export.sqlite";
+            a.click();
+            setTimeout(() => URL.revokeObjectURL(url), 1000);
+            notice("Database prepared for download. Original files are unchanged.");
+          }, "accent")));
+    }, "accent"));
+  refreshPicker();
+  modal(node("h2", "Build a SQLite database"), editor);
+}
 function explore() {
   const sourceQuery = input(),
     hits = box("");
@@ -1485,6 +1628,11 @@ function explore() {
     title(
       "Explore",
       "Search order lines or inspect the original rows in any source.",
+    ),
+    panel(
+      "Database export",
+      node("p", "Build a separate SQLite database from imported datasets you own."),
+      btn("Build SQL database", databaseExportBuilder),
     ),
     panel(
       "Order search",

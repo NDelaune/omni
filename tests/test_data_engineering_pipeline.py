@@ -26,7 +26,7 @@ class DataEngineeringPipeline(unittest.TestCase):
         return {"id":sid,"version":version}
 
     def test_reviewed_transform_relationship_and_portable_database(self):
-        raw="sku,name,date\n00007,Practice pen,10/01/2026\n00007,Practice pen,10/01/2026\n00018,Practice pad,10/02/2026\n"
+        raw="sku,name,date\n00007,Practice pen,10/13/2026\n00007,Practice pen,10/13/2026\n00018,Practice pad,10/14/2026\n"
         original=self.source("products-demo.csv",raw)
         transformation={"source":original["id"],"version":original["version"],"name":"clean-products.xlsx",
                         "operations":[{"kind":"deduplicate"},{"kind":"normalize_date","column":2,"format":"%m/%d/%Y"}]}
@@ -59,7 +59,7 @@ class DataEngineeringPipeline(unittest.TestCase):
             self.assertEqual(db.execute("PRAGMA integrity_check").fetchone()[0],"ok")
             self.assertEqual(db.execute("PRAGMA foreign_key_check").fetchall(),[])
             self.assertEqual(db.execute("SELECT sku,name,count_date FROM products ORDER BY sku").fetchall(),
-                             [("00007","Practice pen","2026-10-01"),("00018","Practice pad","2026-10-02")])
+                             [("00007","Practice pen","2026-10-13"),("00018","Practice pad","2026-10-14")])
             self.assertEqual(db.execute("SELECT inventory.sku,quantity,products.name FROM inventory JOIN products USING(sku)").fetchall(),
                              [("00007",12,"Practice pen")])
             names={v[0] for v in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}

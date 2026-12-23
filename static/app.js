@@ -1700,11 +1700,14 @@ function explore() {
       "Explore",
       "Search order lines or inspect the original rows in any source.",
     ),
-    panel("Data transformation", node("p", "Clean and preview a new owned reference dataset."), btn("Open transformation studio", () => transformationStudio())),
     panel(
-      "Database export",
-      node("p", "Build a separate SQLite database from imported datasets you own."),
-      btn("Build SQL database", databaseExportBuilder),
+      "Build and organize your data",
+      node("p", "Clean your data, check how tables connect, then build a separate database. Originals stay unchanged."),
+      box("task-grid",
+        taskCard("Open transformation studio", "Clean or combine your files and save a reviewed copy.", transformationStudio),
+        taskCard("Connect two tables", "Check matching item codes and spot missing or repeated keys.", dataRelationshipBuilder),
+        taskCard("Build SQL database", "Choose tables, data types and relationships and download a SQLite database.", databaseExportBuilder, true)
+      ),
     ),
     panel(
       "Order search",
@@ -1752,11 +1755,6 @@ function explore() {
             ]),
           )
         : node("p", "Save one from Sources → Group and summarize."),
-    ),
-    panel(
-      "Data relationships",
-      node("p", "Connect imported tables by a shared item or store code, and review matched, repeated and missing keys."),
-      btn("Connect two tables", dataRelationshipBuilder, "accent"),
     ),
     panel(
       "Original records",

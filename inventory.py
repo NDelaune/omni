@@ -5,7 +5,7 @@ import hmac
 import secrets
 import json
 import re
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 
 MAX_BATCH_ROWS = 5000
 LIMIT = 100
@@ -179,6 +179,13 @@ def owned_table(db, who, sid):
     if source["warning"]:
         raise ValueError("This file has a failed refresh. Reimport it before saving counts.")
     cfg = json.loads(source["config"])
+    feed = cfg.get("approved_feed")
+    if feed is not None:
+        # A scheduler which stops running cannot leave an old feed eligible for counts.
+        moment = datetime.strptime(feed["as_of"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=UTC)
+        age = datetime.now(UTC) - moment
+        if not timedelta(0) <= age <= timedelta(minutes=feed["max_age_minutes"]):
+            raise ValueError("This scheduled feed is stale. Refresh it before saving inventory.")
     table = next((t for t in json.loads(source["tables"]) if t["name"] == cfg["table"]), None)
     if table is None or table["hidden"] or table["name"] in {"Pages", "Paragraphs"}:
         raise ValueError("Choose a file with a visible item table.")
@@ -246,6 +253,13 @@ def collect(db, who, body):
     if body["version"] != source["head"]:
         raise ValueError("The imported file changed. Select it again before saving.")
     columns = body["columns"]
+    feed = cfg.get("approved_feed")
+    if feed is not None and (
+        site["id"] != feed["store_id"] or counted != feed["as_of"][:10] or
+        not isinstance(columns, dict) or columns.get("sku") != feed["sku_col"] or
+        columns.get("quantity") != feed["quantity_col"]
+    ):
+        raise ValueError("Use the approved store, UTC snapshot date, and original item/quantity columns.")
     if not isinstance(columns, dict) or set(columns) != set(ALIASES):
         raise ValueError("Choose the item code and quantity columns.")
     selections = [i for i in columns.values() if i is not None]

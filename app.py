@@ -410,6 +410,8 @@ class Application:
             return inventory_movement.reconcile(db, who, b)
         if method == "POST" and path == "/api/inventory-discrepancy":
             return inventory_discrepancy.reconcile(db, who, b)
+        if method == "POST" and path == "/api/transform-describe":
+            return transform_studio.describe(db, who, b)
         if method == "POST" and path == "/api/transform-preview":
             return transform_studio.preview(db, who, b)
         if method == "POST" and path == "/api/transform-save":

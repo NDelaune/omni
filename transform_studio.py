@@ -54,6 +54,11 @@ def source_table(db, who, sid, version):
     return headers, values[1:], {"source": sid, "version": source["head"], "table": table["name"]}
 
 
+def describe(db, who, body):
+    headers, rows, provenance = source_table(db, who, body.get("source"), body.get("version"))
+    return {"headers": headers, "row_count": len(rows), **provenance}
+
+
 def validate_headers(headers):
     if any(not isinstance(v, str) or not v.strip() or len(v) > 120
            or not v.isprintable() for v in headers):

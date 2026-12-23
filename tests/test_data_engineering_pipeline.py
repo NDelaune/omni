@@ -28,6 +28,11 @@ class DataEngineeringPipeline(unittest.TestCase):
     def test_reviewed_transform_relationship_and_portable_database(self):
         raw="sku,name,date\n00007,Practice pen,10/13/2026\n00007,Practice pen,10/13/2026\n00018,Practice pad,10/14/2026\n"
         original=self.source("products-demo.csv",raw)
+        metadata=self.fx.call("transform-describe",{"source":original["id"],"version":original["version"]})
+        self.assertEqual(metadata["headers"],["sku","name","date"])
+        self.assertEqual(metadata["row_count"],3)
+        self.fx.call("transform-describe",{"source":original["id"],"version":original["version"]},
+                     key=self.fx.outsider,status=403)
         transformation={"source":original["id"],"version":original["version"],"name":"clean-products.xlsx",
                         "operations":[{"kind":"deduplicate"},{"kind":"normalize_date","column":2,"format":"%m/%d/%Y"}]}
         preview=self.fx.call("transform-preview",transformation)

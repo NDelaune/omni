@@ -1584,11 +1584,8 @@ function databaseExportBuilder() {
 }
 
 function transformationStudio() {
-  const usable = state.sources.filter((s) => {
-    const t = s.tables.find((x) => x.name === s.config.table);
-    return s.owner === state.user && !s.warning && t && !t.hidden
-      && !["Paragraphs", "Pages"].includes(t.name) && t.rows[s.config.header];
-  });
+  const usable = state.sources.filter((s) => s.owner === state.user && !s.warning
+    && !["Paragraphs", "Pages"].includes(s.config.table));
   if (!usable.length) {
     modal(node("h2", "Transform data"), node("p", "Import an owned file with a visible structured table first."));
     return;
@@ -1596,10 +1593,21 @@ function transformationStudio() {
   const byId = (v) => usable.find((s) => String(s.id) === v);
   const source = select(usable.map((s) => [String(s.id), s.name]), String(usable[0].id));
   const output = input("transformed.xlsx"), controls = box("");
-  function renderControls() {
+  let generation = 0;
+  async function renderControls() {
+    const run = ++generation;
+    controls.replaceChildren(node("p", "Checking the selected file..."));
     const original = byId(source.value);
-    const table = original.tables.find((t) => t.name === original.config.table);
-    const headers = table.rows[original.config.header].values;
+    let headers;
+    try {
+      const meta = await api("transform-describe", {source: original.id, version: original.version});
+      if (run !== generation || !controls.isConnected) return;
+      headers = meta.headers;
+    } catch (e) {
+      if (run === generation && controls.isConnected)
+        controls.replaceChildren(node("p", e.message, "alert"));
+      return;
+    }
     const opts = [["", "None"], ...headers.map((h, i) => [String(i), h || "(blank header)"])];
     const append = select([["", "No second file"], ...usable.filter((s) => s.id !== original.id)
       .map((s) => [String(s.id), s.name])], "");
@@ -1648,10 +1656,10 @@ function transformationStudio() {
     );
   }
   source.onchange = renderControls;
-  renderControls();
   modal(node("h2", "Data transformation studio"),
     node("p", "Clean an imported table you own and save a separate Excel reference copy. No original data is overwritten."),
     field("Source file", source), field("New filename (.xlsx)", output), controls);
+  renderControls();
 }
 function explore() {
   const sourceQuery = input(),

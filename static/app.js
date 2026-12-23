@@ -977,6 +977,52 @@ function reconcileLedger(site,initialSku="") {
     },"accent"),output,btn("Back to ledger",() => movementLedger(site)));
 }
 
+function forecastInventory(site) {
+  const sku=input(""), start=input("","date"), end=input("","date");
+  const lead=input("7","number"), buffer=input("3","number");
+  const complete=input("","checkbox"), available=input("","checkbox"), current=input("","checkbox");
+  const output=box("");
+  let generation=0;
+  const clear=() => {generation++; output.replaceChildren();};
+  for(const c of [sku,start,end]) c.oninput=() => {
+    complete.checked=false; available.checked=false; current.checked=false; clear();
+  };
+  for(const c of [lead,buffer,complete,available,current]) c.oninput=clear;
+  const show=async () => {
+    const g=++generation;
+    output.replaceChildren(node("p","Checking your saved counts and approved sales..."));
+    try {
+      const r=await api("inventory-forecast",{store:site.id,sku:sku.value,start:start.value,end:end.value,
+        lead_days:lead.value==="" ? null : Number(lead.value),buffer_days:buffer.value==="" ? null : Number(buffer.value),
+        complete:complete.checked,available:available.checked,count_current:current.checked});
+      if(g!==generation || !output.isConnected) return;
+      output.replaceChildren(
+        node("p",r.status==="estimate" ? "Planning estimate only; review before ordering." : "Forecast unavailable. Review the reasons below."),
+        box("metrics",metric("Current count",qty(r.on_hand)),metric("Observed sales",qty(r.sales_units)),
+          metric("Sales per day",qty(r.sales_per_day)),metric("Suggested order units",qty(r.suggested_order_units))),
+        ...(r.counted_on ? [node("p","Saved count date: "+r.counted_on)] : []),
+        ...r.reasons.map(x=>node("p",x,"alert")),
+        ...r.flags.map(x=>node("p",x,"alert")),
+        ...(r.status==="estimate" ? [
+          box("metrics",metric("Forecast through lead time",qty(r.lead_demand_units)),
+            metric("Target with buffer",qty(r.target_units)),metric("Estimated days of stock",qty(r.stock_days_estimate))),
+          grid(["History","Recorded units"],[["Previous 7 days",String(r.prior_week_sales)],["Latest 7 completed days",String(r.recent_week_sales)]]),
+          node("p","Estimate uses gross recorded sales over the full reviewed period, rounded up to whole units for targets. It does not account for open purchase orders, future promotions, transfers or returns. No order is placed.")
+        ] : []));
+    } catch (e) {
+      if(g===generation && output.isConnected) output.replaceChildren(node("p",e.message,"alert"));
+    }
+  };
+  modal(node("h2","Forecast and reorder: "+site.name),
+    node("p","Use a current physical count and a complete approved sales history. Select 14 to 90 completed days ending yesterday (server date)."),
+    field("Exact item code",sku),box("grid",field("History start",start),field("History end",end)),
+    box("grid",field("Supplier lead time (days, 1 to 90)",lead),field("Extra coverage (days, 0 to 30)",buffer)),
+    field("I reviewed the approved ledger and confirm all sales, including days without sales, are covered for this item and store.",complete),
+    field("I confirm the item was available for sale throughout this history (no stockouts or unknown availability).",available),
+    field("I confirm today's unique physical count is current and no stock movements occurred after it.",current),
+    btn("Calculate estimate",show,"accent"),output);
+}
+
 function investigateDiscrepancy(site, sku, rows) {
   const dates = [...new Set(rows.map((r) => r.counted_on))].sort();
   const sources = state.sources.filter((s) => s.config.role === "reference");
@@ -1170,6 +1216,7 @@ function inventoryPage() {
         ...(["owner", "manager"].includes(site?.role) ? [btn("Correct a count", () => correctionsCenter(site))] : []),
         ...(site && ["owner", "manager"].includes(site.role) ? [btn("Product identities", () => productIdentities(site))] : []),
         btn("Movement ledger", () => movementLedger(site)),
+        ...(["owner", "manager"].includes(site?.role) ? [btn("Forecast and reorder", () => forecastInventory(site))] : []),
         ...(site?.role === "owner" && state.shared ? [btn("Manage store access", () => manageStoreAccess(site))] : []),
         ...(!state.shared ? [btn("Add another store", addInventoryStore)] : []),
       );

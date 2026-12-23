@@ -27,6 +27,7 @@ import inventory_discrepancy
 import inventory_mappings
 import inventory_identity
 import inventory_movement
+import inventory_forecast
 import stock_review
 import transform_studio
 import security_controls
@@ -415,6 +416,8 @@ class Application:
             return inventory_movement.listing(db, who, b)
         if method == "POST" and path == "/api/inventory-movement-reconcile":
             return inventory_movement.reconcile(db, who, b)
+        if method == "POST" and path == "/api/inventory-forecast":
+            return inventory_forecast.forecast(db, who, b)
         if method == "POST" and path == "/api/inventory-discrepancy":
             return inventory_discrepancy.reconcile(db, who, b)
         if method == "POST" and path == "/api/transform-describe":

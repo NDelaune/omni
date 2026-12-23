@@ -673,7 +673,7 @@ function batchImporter() {
 function largeUploadLab() {
   const pick = node("input");
   pick.type = "file";
-  pick.accept = ".csv,text/csv";
+  pick.accept = ".csv,text/csv,.json,application/json";
   const output = box("");
   const progress = node("p", "");
   progress.setAttribute("role", "status");
@@ -682,7 +682,7 @@ function largeUploadLab() {
   let busy = false, paused = false, timer = null;
   let model = null;
   async function upload(job, file) {
-    if (!job || job.name !== file.name || job.size !== file.size) throw Error("Choose the same CSV name and size to resume.");
+    if (!job || job.name !== file.name || job.size !== file.size) throw Error("Choose the same filename and size to resume.");
     if (!crypto.subtle) throw Error("This local browser cannot verify chunk checksums.");
     busy = true; paused = false; pause.disabled = false;
     try {
@@ -706,13 +706,13 @@ function largeUploadLab() {
   }
   async function newUpload() {
     const file=pick.files[0];
-    if(!file||file.size<=0||file.size>100*1024*1024||!file.name.toLowerCase().endsWith(".csv"))throw Error("Choose a CSV file up to 100 MiB.");
+    if(!file||file.size<=0||file.size>100*1024*1024||!(/\.(csv|json)$/i.test(file.name)))throw Error("Choose a CSV or JSON file up to 100 MiB.");
     if(busy)return;
     const job=await api("large-files-create",{name:file.name,size:file.size});
     await upload(job,file);
   }
   async function getDownload(job,format){
-    const name="omni-large-"+job.id.slice(0,8)+(format==="xlsx"?".xlsx":".sqlite3");
+    const name="omni-large-"+job.id.slice(0,8)+({"xlsx":".xlsx","sqlite":".sqlite3","json":".json"}[format]);
     // The server streams bounded output. A normal browser download may
     // collect the bounded response into a Blob; native gigabyte output saving
     // remains a separate browser-compatibility milestone.
@@ -728,7 +728,7 @@ function largeUploadLab() {
     for(const j of model.jobs){
       const actions=[];
       if(j.state==="uploading" && j.received<j.size)actions.push(btn("Resume same file",async()=>{
-        const file=pick.files[0];if(!file)throw Error("Select the same CSV again first.");
+        const file=pick.files[0];if(!file)throw Error("Select the same file again first.");
         await upload(j,file);
       }));
       if((j.state==="uploading" && j.received===j.size)||j.state==="queued")
@@ -736,7 +736,7 @@ function largeUploadLab() {
           await api("large-files-finish",{job:j.id,confirm:true});await refreshJobs();
         },"accent"));
       if(j.state==="complete"){
-        actions.push(btn("Download Excel",()=>getDownload(j,"xlsx"),"accent"),btn("Download SQLite",()=>getDownload(j,"sqlite")));
+        actions.push(btn("Download Excel",()=>getDownload(j,"xlsx"),"accent"),btn("Download SQLite",()=>getDownload(j,"sqlite")),btn("Download JSON",()=>getDownload(j,"json")));
       }
       if(j.state!=="queued"&&j.state!=="running")actions.push(btn("Discard temporary job",async()=>{
         if(window.confirm("Discard this temporary lab job and its generated files?")) {
@@ -745,7 +745,7 @@ function largeUploadLab() {
       }));
       children.push(panel(j.name,
         node("p",j.state+" | "+Math.round(j.received/(1024*1024)*100)/100+" / "+Math.round(j.size/(1024*1024)*100)/100+" MiB stored."),
-        ...(j.result?[node("p",j.result.rows+" rows · "+j.result.columns+" columns. Verified exact Excel and SQLite readback.")]:[]),
+        ...(j.result?[node("p",j.result.rows+" rows · "+j.result.columns+" columns. Verified exact Excel, SQLite and JSON readback.")]:[]),
         ...(j.state==="failed"?[node("p","Conversion failed safely. Discard and retry with a valid CSV.")]:[]),
         box("actions",...actions)));
     }
@@ -754,10 +754,10 @@ function largeUploadLab() {
       timer=setTimeout(()=>refreshJobs().catch(e=>notice(e.message)),1800);
     }
   }
-  modal(node("h2","Large CSV upload (local pilot)"),
-    node("p","Fictional data only. Up to 100 MiB, uploaded in checked chunks. The original stays intact; Excel and SQLite results are separate files."),
+  modal(node("h2","Large CSV / JSON upload (local pilot)"),
+    node("p","Fictional data only. Up to 100 MiB, uploaded in checked chunks. The original stays intact; Excel, SQLite and JSON results are separate files."),
     node("p","This uses local disk storage, not encrypted by Omni. For production data, storage and hosted access must be qualified first."),
-    field("Choose a CSV file",pick),box("actions",btn("Start new chunked upload",newUpload,"accent"),pause,
+    field("Choose a CSV or JSON file",pick),box("actions",btn("Start new chunked upload",newUpload,"accent"),pause,
     btn("Refresh jobs",refreshJobs)),progress,output);
   refreshJobs().catch(e=>notice(e.message));
 }
@@ -819,7 +819,7 @@ function sources() {
     title("My files", "Add a spreadsheet or approved export, or find a file you already saved.",
           box("actions", btn("Import a file", importer, "accent"),
               btn("Import several files", batchImporter),
-              ...(state.large_file_pilot ? [btn("Large CSV lab", largeUploadLab)] : []),
+              ...(state.large_file_pilot ? [btn("Large CSV / JSON lab", largeUploadLab)] : []),
               btn("Store inventory", () => navigate("Inventory")))),
     panel("Find a file",
       box("grid", field("Search catalog", searchInput), field("Source type", origin), field("Collection", collection)),

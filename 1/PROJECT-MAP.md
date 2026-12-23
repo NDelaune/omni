@@ -14,7 +14,7 @@ Omni is a local-first business import, inventory, reconciliation and data-engine
 | Import and clean data | **0010** [`extract.py`](../extract.py); **0018** [`batch_import.py`](../batch_import.py); **0016** [`transform_studio.py`](../transform_studio.py); **0092** [`tests/test_transform_studio.py`](../tests/test_transform_studio.py) |
 | Relate and export SQL | **0015** [`data_relationships.py`](../data_relationships.py); **0014** [`database_export.py`](../database_export.py); **0068** [`tests/test_data_engineering_pipeline.py`](../tests/test_data_engineering_pipeline.py); **0036** [`docs/DATA-ENGINEERING.md`](../docs/DATA-ENGINEERING.md) |
 | Convert business documents | **0120** [`document_converter.py`](../document_converter.py); **0121** [`docs/DOCUMENT-CONVERTER.md`](../docs/DOCUMENT-CONVERTER.md); **0123** [`tests/test_document_converter.py`](../tests/test_document_converter.py); **0122** [`scripts/verify_conversion_matrix.py`](../scripts/verify_conversion_matrix.py) |
-| Large CSV streaming pilot | **0127** [`large_file_jobs.py`](../large_file_jobs.py); **0129** [`scripts/large_file_pilot.py`](../scripts/large_file_pilot.py); **0128** [`docs/LARGE-CSV-LAB.md`](../docs/LARGE-CSV-LAB.md); **0130** [`tests/test_large_file_jobs.py`](../tests/test_large_file_jobs.py) |
+| Large CSV / JSON streaming pilot | **0127** [`large_file_jobs.py`](../large_file_jobs.py); **0129** [`scripts/large_file_pilot.py`](../scripts/large_file_pilot.py); **0128** [`docs/LARGE-CSV-LAB.md`](../docs/LARGE-CSV-LAB.md); **0130** [`tests/test_large_file_jobs.py`](../tests/test_large_file_jobs.py) |
 | Inventory and stock review | **0012** [`inventory.py`](../inventory.py); **0027** [`stock_review.py`](../stock_review.py); **0026** [`stock_balance.py`](../stock_balance.py); **0022** [`inventory_mappings.py`](../inventory_mappings.py) |
 | Product codes and corrections | **0021** [`inventory_identity.py`](../inventory_identity.py); **0019** [`inventory_correction.py`](../inventory_correction.py); **0023** [`inventory_movement.py`](../inventory_movement.py); **0020** [`inventory_discrepancy.py`](../inventory_discrepancy.py) |
 | Purchasing reconciliation | **0011** [`engine.py`](../engine.py); **0024** [`pilot_compare.py`](../pilot_compare.py); **0017** [`analysis_tools.py`](../analysis_tools.py); **0096** [`examples/ANSWER-KEY.md`](../examples/ANSWER-KEY.md) |
@@ -158,7 +158,7 @@ Each entry shows its exact repository-relative location and responsibility. **Re
 | 0126 | [`tests/test_upload_capacity.py`](../tests/test_upload_capacity.py) | Synthetic regression coverage: upload capacity. | Regression tests | Release |
 | 0127 | [`large_file_jobs.py`](../large_file_jobs.py) | Opt-in local account-bound checked chunk upload and separate conversion jobs. | Application code | Release |
 | 0128 | [`docs/LARGE-CSV-LAB.md`](../docs/LARGE-CSV-LAB.md) | Opt-in dashboard flow, verified large upload and security boundaries. | Documentation | Release |
-| 0129 | [`scripts/large_file_pilot.py`](../scripts/large_file_pilot.py) | Bounded disk-streaming CSV-to-SQLite and Excel worker. | Operations scripts | Release |
+| 0129 | [`scripts/large_file_pilot.py`](../scripts/large_file_pilot.py) | Bounded disk-streaming CSV and flat JSON to SQLite, Excel and JSON worker. | Operations scripts | Release |
 | 0130 | [`tests/test_large_file_jobs.py`](../tests/test_large_file_jobs.py) | Synthetic regression coverage: large file jobs. | Regression tests | Release |
 
 ## Folder overview

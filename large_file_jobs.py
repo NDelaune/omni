@@ -23,7 +23,7 @@ SCHEMA="""CREATE TABLE IF NOT EXISTS jobs(
  state TEXT NOT NULL, created INTEGER NOT NULL, result TEXT);
  CREATE TABLE IF NOT EXISTS chunks(job TEXT NOT NULL REFERENCES jobs(id) ON DELETE CASCADE,
  idx INTEGER NOT NULL, size INTEGER NOT NULL, digest TEXT NOT NULL, PRIMARY KEY(job,idx));"""
-MIME={"xlsx":"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet","sqlite":"application/vnd.sqlite3"}
+MIME={"xlsx":"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet","sqlite":"application/vnd.sqlite3","json":"application/json"}
 
 
 def folder_ok(p,parent):
@@ -88,16 +88,16 @@ class LargeJobs:
                     "cap_bytes":CAP,"chunk_bytes":CHUNK}
 
     def create(self,who,b):
-        if set(b)!={"name","size"}:raise ValueError("Choose a CSV and declare its size.")
+        if set(b)!={"name","size"}:raise ValueError("Choose a CSV or JSON file and declare its size.")
         name,size=b["name"],b["size"]
         if (not isinstance(name,str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_. -]{0,119}",name)
-                or not name.lower().endswith(".csv") or type(size) is not int or not 0<size<=CAP):
-            raise ValueError("Choose a named CSV file up to 100 MiB.")
+                or not name.lower().endswith((".csv",".json")) or type(size) is not int or not 0<size<=CAP):
+            raise ValueError("Choose a named CSV or JSON file up to 100 MiB.")
         with closing(connect(self.root)) as db,db:
             db.execute("BEGIN IMMEDIATE")
             if db.execute("SELECT count(*) FROM jobs").fetchone()[0]>=MAX_JOBS:
                 raise ValueError("The large-file lab has two retained jobs. Discard an old job first.")
-            if shutil.disk_usage(self.root).free < 8*CAP+64*1024*1024:
+            if shutil.disk_usage(self.root).free < 12*CAP+64*1024*1024:
                 raise ValueError("Not enough free space for a large-file pilot.")
             job=uuid.uuid4().hex;folder=self.directory(job);folder.mkdir(mode=0o700)
             db.execute("INSERT INTO jobs(id,tenant,owner,name,size,state,created) VALUES(?,?,?,?,?,'uploading',?)",
@@ -165,17 +165,17 @@ class LargeJobs:
         with closing(connect(self.root)) as db:return summary(self.owned(db,who,job))
 
     def download(self,who,b):
-        if set(b)!={"job","format"} or b["format"] not in MIME:raise ValueError("Choose Excel or SQLite.")
+        if set(b)!={"job","format"} or b["format"] not in MIME:raise ValueError("Choose Excel, SQLite or JSON.")
         with closing(connect(self.root)) as db:
             row=self.owned(db,who,b["job"])
             if row["state"]!="complete" or not row["result"]:raise ValueError("Wait for verified completion.")
-            fmt=b["format"];name="converted.xlsx" if fmt=="xlsx" else "converted.sqlite3"
+            fmt=b["format"]; ext={"xlsx":"xlsx","sqlite":"sqlite3","json":"json"}[fmt]; name="converted."+ext
             path=self.directory(row["id"])/"result"/name
             if not path.is_file() or path.is_symlink():raise ValueError("Verified output unavailable.")
-            expected=json.loads(row["result"])["xlsx_bytes" if fmt=="xlsx" else "sqlite_bytes"]
+            expected=json.loads(row["result"])[fmt+"_bytes"]
             expected_hash=json.loads(row["result"])[fmt+"_sha256"]
             if path.stat().st_size!=expected or file_digest(path)!=expected_hash:raise ValueError("Verified output integrity changed.")
-            return FileDownload(path,"omni-large-"+row["id"][:8]+("."+"xlsx" if fmt=="xlsx" else ".sqlite3"),MIME[fmt])
+            return FileDownload(path,"omni-large-"+row["id"][:8]+("."+ext),MIME[fmt])
 
     def discard(self,who,b):
         if set(b)!={"job","confirm"} or b["confirm"] is not True:raise ValueError("Confirm discarding this temporary job.")
@@ -197,8 +197,8 @@ def worker(root,job):
         if row is None or row["state"]!="queued":return
         db.execute("UPDATE jobs SET state='running' WHERE id=?",(job,))
     try:
-        if shutil.disk_usage(root).free<6*CAP:raise ValueError("Insufficient protected disk space.")
-        source=folder/"source.csv"
+        if shutil.disk_usage(root).free<10*CAP:raise ValueError("Insufficient protected disk space.")
+        source=folder/("source"+Path(row["name"]).suffix.lower())
         h=hashlib.sha256();total=0
         with closing(connect(root)) as db,source.open("xb") as target:
             parts=db.execute("SELECT idx,size,digest FROM chunks WHERE job=? ORDER BY idx",(job,)).fetchall()
@@ -212,13 +212,14 @@ def worker(root,job):
             target.flush();os.fsync(target.fileno())
         if total!=row["size"]:raise ValueError("Incomplete upload.")
         result=run(source,folder/"result")
-        if result["source_sha256"]!=h.hexdigest() or result["input_bytes"]!=total or not result["sqlite_and_xlsx_exact"]:
+        if result["source_sha256"]!=h.hexdigest() or result["input_bytes"]!=total or not result["sqlite_and_xlsx_exact"] or not result["json_exact"]:
             raise ValueError("Output verification failed.")
         # Retain original source and verified output; remove redundant parts.
         for part in parts:(folder/f"part-{part['idx']:03d}.bin").unlink()
-        safe={k:result[k] for k in ("rows","columns","data_values","xlsx_bytes","sqlite_bytes","source_unchanged","sqlite_and_xlsx_exact","stage_seconds","sqlite_seconds","xlsx_seconds","verification_seconds")}
+        safe={k:result[k] for k in ("rows","columns","data_values","xlsx_bytes","sqlite_bytes","json_bytes","source_unchanged","sqlite_and_xlsx_exact","json_exact","stage_seconds","sqlite_seconds","xlsx_seconds","verification_seconds")}
         safe["xlsx_sha256"]=file_digest(folder/"result"/"converted.xlsx")
         safe["sqlite_sha256"]=file_digest(folder/"result"/"converted.sqlite3")
+        safe["json_sha256"]=file_digest(folder/"result"/"converted.json")
         with closing(connect(root)) as db,db:
             db.execute("UPDATE jobs SET state='complete',result=? WHERE id=?",(json.dumps(safe),job))
     except Exception:

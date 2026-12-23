@@ -1,4 +1,4 @@
-"""Local bounded CSV streaming prototype for Omni; not an HTTP upload endpoint."""
+"""Local bounded CSV / JSON streaming engine for Omni."""
 import argparse
 import contextlib
 import csv
@@ -27,6 +27,7 @@ MAX_CELLS=1_000_000
 BATCH=1000
 DB_CAP=256*1024*1024
 XLSX_CAP=128*1024*1024
+JSON_CAP=256*1024*1024
 
 
 def row_hash(h,row):
@@ -73,6 +74,109 @@ def cells(path):
             yield row
 
 
+def json_cells(path, *, max_record_bytes=LINE):
+    """Incrementally decode flat array records, never read the whole array.
+
+    Numeric lexical values are retained as text; booleans as true/false
+    and null as blank. Each record must use the same exact header set.
+    """
+    def pairs(items):
+        result={}
+        for k,v in items:
+            if k in result:raise ValueError("Duplicate JSON field.")
+            result[k]=v
+        return result
+    def constant(_):
+        raise ValueError("Non-finite JSON number.")
+    decoder=json.JSONDecoder(object_pairs_hook=pairs,parse_int=str,parse_float=str,parse_constant=constant)
+    with path.open("r",encoding="utf-8-sig",newline="") as stream:
+        buf="";pos=0;eof=False
+        def refill():
+            nonlocal buf,pos,eof
+            if eof:return
+            more=stream.read(65536)
+            if not more:eof=True
+            buf=buf[pos:]+more
+            pos=0
+        def skip():
+            nonlocal pos
+            while True:
+                match=re.compile(r"[ \t\r\n]*").match(buf,pos)
+                pos=match.end()
+                if pos<len(buf):return buf[pos]
+                if eof:return None
+                refill()
+        def advance(expected):
+            nonlocal pos
+            if skip()!=expected:raise ValueError("Malformed JSON array.")
+            pos+=1
+        advance("[")
+        if skip()=="]":raise ValueError("JSON needs at least one data record.")
+        headers=None
+        while True:
+            if skip()!="{":raise ValueError("JSON input must be a flat array of objects.")
+            while True:
+                try:
+                    obj,end=decoder.raw_decode(buf,pos)
+                    break
+                except json.JSONDecodeError:
+                    if eof or len(buf)-pos>=max_record_bytes:
+                        raise ValueError("Malformed or oversized JSON record.") from None
+                    refill()
+                except RecursionError:
+                    raise ValueError("Nested JSON records are unsupported.") from None
+            if len(buf[pos:end].encode("utf-8"))>max_record_bytes:
+                raise ValueError("JSON record exceeds 64 KiB.")
+            pos=end
+            if not isinstance(obj,dict) or not obj:raise ValueError("Expected a nonempty flat JSON object.")
+            if headers is None:
+                headers=list(obj);yield headers
+            elif set(obj)!=set(headers):
+                raise ValueError("All JSON rows must have the same fields.")
+            row=[]
+            for key in headers:
+                val=obj[key]
+                if val is None:val=""
+                elif type(val) is bool:val="true" if val else "false"
+                elif not isinstance(val,str):raise ValueError("Nested JSON values are unsupported.")
+                if len(val.encode("utf-8"))>CELL or re.search(r"[\x00-\x08\x0b\x0c\x0e-\x1f\ud800-\udfff\ufffe\uffff]",val):
+                    raise ValueError("Unsupported or oversized JSON cell.")
+                row.append(val)
+            yield row
+            delim=skip()
+            if delim=="]":
+                advance("]")
+                if skip() is not None:raise ValueError("Unexpected trailing JSON data.")
+                return
+            advance(",")
+            # Trailing comma is refused on the next iteration.
+
+
+def write_json(database,destination,headers,expected,rows):
+    """Stream one object at a time; independently decode all output records."""
+    with contextlib.closing(sqlite3.connect(database.as_uri()+"?mode=ro",uri=True)) as db,destination.open("xb") as out:
+        out.write(b"[\n")
+        for index,row in enumerate(db.execute("SELECT * FROM dataset ORDER BY rowid")):
+            if index:out.write(b",\n")
+            out.write(json.dumps(dict(zip(headers,row)),ensure_ascii=False,separators=(",",":")).encode("utf-8"))
+            if out.tell()+3>JSON_CAP:raise ValueError("JSON output exceeds the 256 MiB limit.")
+        out.write(b"\n]\n")
+    # An independent line-by-line reader of our canonical flat array,
+    # not a full file buffer and not the input parser.
+    h=hashlib.sha256();row_hash(h,headers);count=0
+    with destination.open("rb") as f:
+        if f.readline()!=b"[\n":raise RuntimeError("JSON framing mismatch.")
+        for line in f:
+            if line==b"]\n":break
+            payload=line.rstrip(b"\n")
+            if payload.endswith(b","):payload=payload[:-1]
+            obj=json.loads(payload)
+            if list(obj)!=headers:raise RuntimeError("JSON header mismatch.")
+            row_hash(h,[obj[k] for k in headers]);count+=1
+        if count!=rows or h.hexdigest()!=expected or line!=b"]\n" or f.read(1):
+            raise RuntimeError("JSON readback mismatch.")
+
+
 def file_digest(path):
     with path.open("rb") as f:return hashlib.file_digest(f,"sha256").hexdigest()
 
@@ -82,17 +186,17 @@ def run(source,job,*,limit=CAP):
     job=Path(job)
     job=job.parent.resolve(strict=True)/job.name
     if not 1<=limit<=CAP:raise ValueError("Pilot limit out of range.")
-    if not source.is_file() or source.suffix.lower()!=".csv":raise ValueError("Select a local CSV file.")
+    if not source.is_file() or source.suffix.lower() not in {".csv",".json"}:raise ValueError("Select a local CSV or JSON file.")
     if not 0<source.stat().st_size<=limit:raise ValueError("Input exceeds pilot byte limit or is empty.")
-    if shutil.disk_usage(job.parent).free < 8*limit+64*1024*1024:
+    if shutil.disk_usage(job.parent).free < 10*limit+64*1024*1024:
         raise ValueError("Insufficient disk space for a controlled pilot.")
     job.mkdir(mode=0o700,exist_ok=False)
     with tempfile.TemporaryDirectory(prefix="staging-",dir=job) as temp:
         temp=Path(temp)
-        staged=temp/"source.csv";database=temp/"converted.sqlite3";xlsx=temp/"converted.xlsx"
+        staged=temp/("source"+source.suffix.lower());database=temp/"converted.sqlite3";xlsx=temp/"converted.xlsx";json_out=temp/"converted.json"
         start=time.perf_counter();size,original=stage(source,staged,limit)
         stage_seconds=time.perf_counter()-start
-        reader=cells(staged)
+        reader=json_cells(staged) if staged.suffix=='.json' else cells(staged)
         try:
             headers=next(reader,None)
             if (not headers or len(headers)>MAX_COLS or
@@ -164,17 +268,18 @@ def run(source,job,*,limit=CAP):
                 row_hash(h,row);count+=1
         finally:book.close()
         if count!=rows+1 or h.hexdigest()!=expected:raise RuntimeError("Excel readback mismatch.")
+        write_json(database,json_out,headers,expected,rows)
         if file_digest(source)!=original:raise ValueError("Original source no longer matches staged bytes.")
         verification_seconds=time.perf_counter()-start
         # Only completed jobs receive RESULT.json; publish without overwriting.
-        for p in (database,xlsx):os.link(p,job/p.name)
+        for p in (database,xlsx,json_out):os.link(p,job/p.name)
         results={"status":"passed","input_bytes":size,"rows":rows,"columns":len(headers),
                  "data_values":rows*len(headers),"chunk_bytes":CHUNK,"batch_rows":BATCH,
                  "source_sha256":original,"row_digest":expected,"sqlite_bytes":database.stat().st_size,
-                 "xlsx_bytes":xlsx.stat().st_size,"stage_seconds":round(stage_seconds,3),
+                 "xlsx_bytes":xlsx.stat().st_size,"json_bytes":json_out.stat().st_size,"stage_seconds":round(stage_seconds,3),
                  "sqlite_seconds":round(db_seconds,3),"xlsx_seconds":round(excel_seconds,3),
                  "verification_seconds":round(verification_seconds,3),
-                 "source_unchanged":True,"sqlite_and_xlsx_exact":True}
+                 "source_unchanged":True,"sqlite_and_xlsx_exact":True,"json_exact":True}
         with (job/"RESULT.json").open("x",encoding="utf-8") as f:json.dump(results,f,indent=2)
         return results
 

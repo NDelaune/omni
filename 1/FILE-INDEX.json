@@ -1031,7 +1031,7 @@
       "active": true,
       "path": "scripts/large_file_pilot.py",
       "category": "Operations scripts",
-      "purpose": "Bounded disk-streaming CSV-to-SQLite and Excel worker.",
+      "purpose": "Bounded disk-streaming CSV and flat JSON to SQLite, Excel and JSON worker.",
       "in_release": true
     },
     {

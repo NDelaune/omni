@@ -194,7 +194,7 @@ class Application:
                         body = security_controls.read_json(e)
                     else:
                         body = {}
-                    result = self.route(db, who, method, path, body)
+                    result = self.route(db, who, method, path, body, token)
                     if isinstance(result, tuple):
                         name, payload, mime = result
                         headers.append(
@@ -239,7 +239,13 @@ class Application:
         )
         return [payload]
 
-    def route(self, db, who, method, path, b):
+    @staticmethod
+    def check_session(db, who, token):
+        current = store.authenticate(db, token)
+        if current is None or tuple(current) != who:
+            raise PermissionError()
+
+    def route(self, db, who, method, path, b, token):
         if path in ("/api/preview", "/api/import") and method == "POST":
             name = safe_name(b["name"])
             previous = store.head(db, who, name)
@@ -249,6 +255,8 @@ class Application:
                 tables = parse(name, data, self.shared)
             except ValueError:
                 if previous:
+                    db.execute("BEGIN IMMEDIATE")
+                    self.check_session(db, who, token)
                     db.execute(
                         "UPDATE sources SET warning=? WHERE id=? AND head=?",
                         ("Latest read failed at " + store.now(), previous["id"], base),
@@ -256,6 +264,8 @@ class Application:
                     db.commit()
                 raise
             if path.endswith("preview"):
+                db.execute("BEGIN")
+                self.check_session(db, who, token)
                 return {
                     "base": base,
                     "catalog": store.catalog_entries(db, who).get(previous["id"]) if previous else None,
@@ -291,6 +301,7 @@ class Application:
                 raise ValueError("Coverage note is limited to 500 characters.")
             metadata = store.validate_catalog(b["catalog"]) if "catalog" in b else None
             db.execute("BEGIN IMMEDIATE")
+            self.check_session(db, who, token)
             version = store.publish(db, who, name, data, tables, cfg, b["base"])
             if metadata is not None:
                 store.set_catalog_entry(db, who, store.head(db, who, name)["id"], metadata)
@@ -299,8 +310,10 @@ class Application:
             return batch_import.publish_one(
                 db, who, b, parse_file=lambda name, data: parse(name, data, self.shared),
                 default_config=defaults, normalize_name=safe_name,
+                authorize=lambda: self.check_session(db, who, token),
             )
         db.execute("BEGIN IMMEDIATE" if method == "POST" else "BEGIN")
+        self.check_session(db, who, token)
         if method == "GET" and path == "/api/inventory-stores":
             return {"stores": inventory.stores(db, who)}
         if method == "POST" and path == "/api/inventory-store":

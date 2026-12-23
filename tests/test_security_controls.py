@@ -3,6 +3,8 @@ import contextlib
 import io
 import json
 import unittest
+from unittest.mock import patch
+import base64
 
 import app
 import security_controls as security
@@ -82,6 +84,25 @@ class HardenedBoundary(unittest.TestCase):
             serialized=json.dumps(data)
             for forbidden in (self.fx.owner,"bad","wrong.invalid","\"x\""):
                 self.assertNotIn(forbidden,serialized)
+
+    def test_key_revoked_during_parse_cannot_publish(self):
+        original_parse = app.parse
+        for route in ("import", "batch-import"):
+            raw = b"sku,quantity\nA01,4\n"
+            key = self.fx.owner
+            def revoke_while_parsing(name, data, isolated=False):
+                result = original_parse(name, data, isolated)
+                with contextlib.closing(store.connect(self.fx.db)) as db, db:
+                    store.revoke_key(db, "acme", "owner")
+                return result
+            payload = {"name": route+".csv", "data":base64.b64encode(raw).decode()}
+            if route == "import":
+                payload.update(base=None, config=app.defaults(original_parse("safe.csv", raw)[0], "reference"))
+            with patch("app.parse", side_effect=revoke_while_parsing):
+                self.fx.call(route,payload,key=key,status=403)
+            with contextlib.closing(store.connect(self.fx.db)) as db, db:
+                self.fx.owner = store.issue(db, "acme", "owner")
+                self.assertEqual(db.execute("SELECT count(*) FROM sources").fetchone()[0],0)
 
 if __name__=="__main__":
     unittest.main()

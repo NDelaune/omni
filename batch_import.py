@@ -7,7 +7,7 @@ from extract import MAX_FILE
 import store
 
 
-def publish_one(db, who, body, *, parse_file, default_config, normalize_name):
+def publish_one(db, who, body, *, parse_file, default_config, normalize_name, authorize=lambda: None):
     """Parse before locking, then publish in one transaction controlled by the caller.
 
     Batch imports never replace an active source, even if it was manually mapped.
@@ -35,6 +35,7 @@ def publish_one(db, who, body, *, parse_file, default_config, normalize_name):
         raise ValueError("This file has no visible table or document section to import.")
     if not db.in_transaction:
         db.execute("BEGIN IMMEDIATE")
+    authorize()
     previous = store.head(db, who, name)
     if previous:
         row = db.execute(

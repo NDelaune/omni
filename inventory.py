@@ -1,5 +1,6 @@
 """Store inventory count snapshots in Omni's SQLite workspace."""
 import hashlib
+import inventory_identity
 import hmac
 import secrets
 import json
@@ -284,6 +285,8 @@ def collect(db, who, body):
             raise ValueError("Use no more than 5,000 items per count file.")
     if not items:
         raise ValueError("No count rows found in the imported file.")
+    system = inventory_identity.system_name(body.get("source_system", ""))
+    items = inventory_identity.resolve(db, site["id"], system, items)
     return site, source, counted, columns, items
 
 
@@ -362,7 +365,10 @@ def preview(db, who, body):
     recent = recent_for_skus(db, site["id"])
     previous = last_batch(db, site["id"])
     warnings, receipt = quality_review(db, who, body, site, source, counted, columns, items, previous)
+    system = inventory_identity.system_name(body.get("source_system", ""))
     return {"store": site, "file": source["name"], "counted_on": counted,
+            "identity_receipt": inventory_identity.receipt(who, site, source, counted, columns, system, items, previous),
+            "source_system": system, "mapped_items": len(items) if system else 0,
             "previous": previous, "correction_revision": correction_revision(db, site["id"]),
             "quality_warnings": warnings, "quality_receipt": receipt,
             "item_count": len(items), "out": sum(r["status"] == "out" for r in items),
@@ -379,15 +385,19 @@ def save(db, who, body, now):
         "SELECT id FROM inventory_batches WHERE store_id=? AND import_key=?",
         (site["id"], import_key),
     ).fetchone()
+    system = inventory_identity.system_name(body.get("source_system", ""))
     if previous_row:
         if db.execute("SELECT 1 FROM inventory_voids WHERE batch_id=?", (previous_row["id"],)).fetchone():
             raise ValueError("This exact saved count was reversed. Import a corrected version before saving another count.")
+        inventory_identity.check_duplicate(db, previous_row["id"], system, items)
         return {"batch": previous_row["id"], "item_count": len(items), "duplicate": True}
     if type(body.get("previous")) is not int or body["previous"] != last_batch(db, site["id"]):
         raise ValueError("This store changed since preview. Preview the count again.")
     rev = body.get("correction_revision", 0)
     if type(rev) is not int or rev != correction_revision(db, site["id"]):
         raise ValueError("A store count was reversed since preview. Preview the count again.")
+    inventory_identity.verify_receipt(body.get("identity_receipt"),
+        inventory_identity.receipt(who, site, source, counted, columns, system, items, body["previous"]))
     warnings, receipt = quality_review(db, who, body, site, source, counted, columns, items, body["previous"])
     supplied = body.get("quality_receipt")
     if warnings or supplied is not None or body.get("quality_acknowledged") is True:
@@ -417,6 +427,7 @@ def save(db, who, body, now):
            VALUES(?,?,?,?,?,?)""",
         [(batch, r["sku"], r["item_name"], r["on_hand"], r["reorder_at"], r["location"]) for r in items],
     )
+    inventory_identity.record(db, batch, items)
     return {"batch": batch, "item_count": len(items), "duplicate": False,
             "quality_reviewed": [warning["code"] for warning in warnings]}
 

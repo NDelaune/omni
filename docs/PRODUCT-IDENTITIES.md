@@ -1,0 +1,13 @@
+# Product identities (approved source codes)
+
+Use **Store inventory > Product identities** to tell Omni that an exact item code in one source system refers to an existing Omni item code in this store. Store owners and assigned managers can approve or revoke a match; staff can select an approved system when recording counts but cannot modify approvals.
+
+1. First save an ordinary count using your known Omni item code. Product identities do not create items or guess identities. Keep codes as spreadsheet text, including leading zeros.
+2. Open Product identities. Enter a short source system name (for example, "Vendor CSV"), the alternate code as written by that system, the existing Omni item code, and the evidence (such as a verified catalog or barcode). Review and explicitly confirm.
+3. On future count imports from that source, choose the exact approved source system after reviewing the file and its columns. The preview shows both source and Omni item codes, and preserves the original code and approval ID with each saved count. An unchanged retry never creates another batch.
+4. A selected source system requires an approved match for every row, including codes that happen to be identical to Omni's. An unknown code, a conflict with previously saved distinct item history, or two rows resolving to one item blocks preview and save. Resolve the issue with your manager, then preview again. Counts are never automatically summed or retroactively rewritten.
+5. To stop using a match, revoke future use. The approval history and previously saved counts remain. If a rule changes after preview, you must preview again. A different mapping selection cannot reinterpret the same source revision/date/columns that were already counted.
+
+Exact mappings are private to the authorized store and named system. Selecting the wrong system is an operator error Omni cannot independently infer from a generic spreadsheet. Do not reuse one system name for unrelated source namespaces. Staff can still use the normal "file already uses Omni codes" path for native codes; changing aliases is not an inventory merge. The existing Cross-reference workflow still handles reconciliation aliases separately, and the movement ledger requires Omni item codes. Store access never grants new permission to original source files.
+
+Approvals, revocations, their evidence and their display names are stored locally. The manager view shows approval history and counts that used a rule. Original source codes and identity IDs are stored with normalized mapped count rows; removal of the underlying source revision follows Omni's existing count-deletion rules. This is not a central product master, live supplier synchronization, or an automatic fuzzy matcher.

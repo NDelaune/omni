@@ -21,6 +21,7 @@ import inventory
 import inventory_correction
 import inventory_discrepancy
 import inventory_mappings
+import inventory_identity
 import stock_review
 import stock_balance
 import store
@@ -343,6 +344,18 @@ class Application:
             return stock_balance.plan(db, inventory.stores(db, who), b)
         if method == "POST" and path == "/api/stock-review":
             return stock_review.review(db, inventory.stores(db, who), b)
+        if method == "POST" and path == "/api/product-identities":
+            return inventory_identity.list_identities(db, who, b)
+        if method == "POST" and path == "/api/product-identity-approve":
+            result = inventory_identity.approve(db, who, b, store.now())
+            if not result["duplicate"]:
+                store.audit(db, who, "approve-product-identity")
+            return result
+        if method == "POST" and path == "/api/product-identity-revoke":
+            result = inventory_identity.revoke(db, who, b, store.now())
+            if not result["duplicate"]:
+                store.audit(db, who, "revoke-product-identity")
+            return result
         if method == "POST" and path == "/api/inventory-preview":
             return inventory.preview(db, who, b)
         if method == "POST" and path == "/api/inventory-save":

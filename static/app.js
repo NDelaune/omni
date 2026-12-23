@@ -991,6 +991,45 @@ function correctionReview(site, batch, offset) {
   );
 }
 
+async function productIdentities(site, offset = 0) {
+  const report = await api("product-identities", {store: site.id, offset});
+  const system = input(), alternate = input(), canonical = input(), evidence = input();
+  const confirmed = input("", "checkbox");
+  modal(node("h2", "Product identities - " + site.name),
+    node("p", "Match an alternate item code to an existing Omni code for a named source system. This affects future counts only. Never guess or combine past counts."),
+    ...(report.can_manage ? [
+      node("h3", "Approve a match"),
+      field("Source system (for example, register export)", system),
+      field("Item code in that source", alternate),
+      field("Existing Omni item code in this store", canonical),
+      field("Evidence or reason these are the same product", evidence),
+      field("I verified these codes refer to the same product.", confirmed),
+      btn("Approve this match", async () => {
+        if (!confirmed.checked) throw Error("Confirm the product identity first.");
+        await api("product-identity-approve", {store: site.id, source_system: system.value,
+          alternate: alternate.value, canonical: canonical.value, evidence: evidence.value, confirmed: true});
+        await productIdentities(site);
+      }, "accent"),
+      node("h3", "Approved identity history"),
+      ...(report.rules.length ? [grid(["Source system", "Alternate code", "Omni code", "Reason", "Approved by", "Saved count uses", "Status"],
+        report.rules.map((r) => [r.source_system, r.alternate, r.canonical, r.evidence,
+          r.approved_by + " / " + r.approved_at, String(r.count_uses),
+          r.revoked_at ? "Revoked by " + r.revoked_by + " / " + r.revoked_at : btn("Revoke future use", () => {
+            modal(node("h2", "Stop using this code match?"),
+              node("p", r.alternate + " in " + r.source_system + " will no longer resolve to " + r.canonical + ". Saved counts will remain unchanged."),
+              btn("Keep match", () => productIdentities(site, offset)),
+              btn("Confirm revoke", async () => {
+                await api("product-identity-revoke", {store: site.id, id: r.id, confirmed: true});
+                await productIdentities(site, offset);
+              }, "accent"));
+          })]))] : [node("p", "No approved matches yet.")]),
+      box("actions",
+        ...(offset > 0 ? [btn("Previous page", () => productIdentities(site, offset - 100))] : []),
+        ...(report.next_offset != null ? [btn("Next page", () => productIdentities(site, report.next_offset))] : [])),
+    ] : [node("p", "Ask a manager or store owner to approve alternate item codes.")]),
+    node("p", "Active source systems: " + (report.systems.join(", ") || "none")));
+}
+
 function inventoryPage() {
   const area = box("", node("p", "Loading your stores…"));
   api("inventory-stores").then(({ stores }) => {
@@ -1015,6 +1054,7 @@ function inventoryPage() {
                         btn("Use an imported file", () => inventoryCount(site.id, site.name))] : []),
         btn("Stock review", () => stockReview(stores)),
         ...(["owner", "manager"].includes(site?.role) ? [btn("Correct a count", () => correctionsCenter(site))] : []),
+        ...(site && ["owner", "manager"].includes(site.role) ? [btn("Product identities", () => productIdentities(site))] : []),
         ...(site?.role === "owner" && state.shared ? [btn("Manage store access", () => manageStoreAccess(site))] : []),
         ...(!state.shared ? [btn("Add another store", addInventoryStore)] : []),
       );
@@ -1089,7 +1129,7 @@ function inventoryPage() {
   ];
 }
 
-function inventoryCount(store, storeName, sourceId, presetDate, presetColumns, presetVersion) {
+function inventoryCount(store, storeName, sourceId, presetDate, presetColumns, presetVersion, presetSystem) {
   const eligible = state.sources.filter((s) => s.owner === state.user && !["Pages", "Paragraphs"].includes(s.config.table));
   if (!eligible.length) {
     modal(node("h2", "Import a count file first"),
@@ -1107,6 +1147,7 @@ function inventoryCount(store, storeName, sourceId, presetDate, presetColumns, p
     mapper.replaceChildren();
     if (!file.value) return;
     const d = await api("inventory-source", { source: Number(file.value), store });
+    const identities = await api("product-identities", {store});
     if (generation !== nonce || !mapper.isConnected) return;
     const selections = {};
     const restoring = presetColumns && Number(file.value) === sourceId && d.version === presetVersion;
@@ -1137,6 +1178,15 @@ function inventoryCount(store, storeName, sourceId, presetDate, presetColumns, p
       mapper.append(control);
     }
     mapper.append(node("p", "Keep item codes as text in Excel to preserve leading zeros (for example, 00007). Omni cannot restore zeros already lost in the spreadsheet."));
+    const system = select([["", "No - file already uses Omni codes"], ...identities.systems.map((name) => [name, name])], presetSystem || "");
+    if (identities.systems.length || presetSystem) {
+      mapper.append(field("Does this file use an approved alternate code system?", system));
+      mapper.append(node("small", "Choose the exact system from which the file came. All codes must have an approved match; otherwise saving is blocked."));
+      if (presetSystem && !identities.systems.includes(presetSystem)) {
+        system.value = "";
+        mapper.append(node("p", "Previously selected system is no longer active. Review your choice before continuing.", "alert"));
+      }
+    }
     const remember = input("", "checkbox");
     mapper.append(field("Remember these columns for this store after I save my counts", remember));
     mapper.append(btn("Preview counts", async () => {
@@ -1148,6 +1198,7 @@ function inventoryCount(store, storeName, sourceId, presetDate, presetColumns, p
       const payload = {
         store, source: Number(file.value), counted_on: when.value, version: d.version,
         remember_mapping: remember.checked,
+        source_system: system.value,
         columns: Object.fromEntries(Object.entries(selections).map(([k, v]) =>
           [k, v.value === "" ? null : Number(v.value)])),
       };
@@ -1164,20 +1215,21 @@ function inventoryCount(store, storeName, sourceId, presetDate, presetColumns, p
         node("p", p.item_count + " items · " + p.counted_on + " · " + p.file),
         node("p", p.out + " out of stock · " + p.low + " low stock" +
           (p.historical ? " · " + p.historical + " older counts will be kept as history" : "")),
-        grid(["Item code", "Item", "Quantity", "Status"], p.sample.map((i) => [
-          i.sku, i.item_name || "—", String(i.on_hand), inventoryLabels[i.status],
+        ...(p.source_system ? [node("p", "Using " + p.mapped_items + " approved identities from " + p.source_system + ". Review the source codes against their Omni item.")] : []),
+        grid([...(p.source_system ? ["Source item code"] : []), "Omni item code", "Item", "Quantity", "Status"], p.sample.map((i) => [
+          ...(p.source_system ? [i.original_code] : []), i.sku, i.item_name || "—", String(i.on_hand), inventoryLabels[i.status],
         ])),
         ...(p.item_count > p.sample.length ? [node("p", "Showing first " + p.sample.length + " of " + p.item_count + " items.")] : []),
         node("p", "Only the listed items are updated. A zero must be written explicitly in the file."),
         ...(warnings.length ? [reviewPanel] : []),
-        box("actions", btn("Back to columns", () => inventoryCount(store, storeName, payload.source, payload.counted_on, payload.columns, payload.version)),
+        box("actions", btn("Back to columns", () => inventoryCount(store, storeName, payload.source, payload.counted_on, payload.columns, payload.version, payload.source_system)),
           btn("Save counts", async () => {
             if (warnings.length && !reviewed.checked)
               throw Error("Please review the highlighted warnings and check the confirmation box before saving.");
             const result = await api("inventory-save", { ...payload, previous: p.previous,
                 correction_revision: p.correction_revision,
               quality_acknowledged: warnings.length ? reviewed.checked : false,
-              quality_receipt: p.quality_receipt });
+              quality_receipt: p.quality_receipt, identity_receipt: p.identity_receipt });
             $("dialog").close();
             await refresh();
             const message = result.duplicate ? "This count was already saved." : result.item_count + " item counts saved for " + p.store.name + ".";

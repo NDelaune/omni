@@ -24,6 +24,7 @@ import inventory_mappings
 import inventory_identity
 import inventory_movement
 import stock_review
+import security_controls
 import stock_balance
 import store
 from analysis_tools import export_book, pivot
@@ -161,24 +162,15 @@ class Application:
     def __init__(self, path, origin, shared=False):
         self.path, self.origin, self.shared = path, origin, shared
         store.initialize(path)
+        self.security_events = security_controls.SecurityEvents(path)
 
     def __call__(self, e, start):
         status = "200 OK"
-        headers = [
-            ("Cache-Control", "no-store"),
-            ("X-Content-Type-Options", "nosniff"),
-            ("Referrer-Policy", "no-referrer"),
-            (
-                "Content-Security-Policy",
-                "default-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
-            ),
-        ]
+        headers = security_controls.headers(self.shared)
+        event = "boundary-rejected"
         mime = "application/json"
         try:
-            if (
-                e.get("HTTP_HOST") != urlsplit(self.origin).netloc
-                or e.get("HTTP_ORIGIN", self.origin) != self.origin
-            ):
+            if not security_controls.trusted_boundary(e, self.origin):
                 raise PermissionError()
             path, method = e["PATH_INFO"], e["REQUEST_METHOD"]
             if method == "GET" and path in ("/", "/app.js", "/style.css"):
@@ -191,23 +183,15 @@ class Application:
                 payload = file.read_bytes()
             else:
                 with contextlib.closing(store.connect(self.path)) as db, db:
-                    token = e.get("HTTP_AUTHORIZATION", "").removeprefix("Bearer ")
+                    event = "authentication-rejected"
+                    token = security_controls.bearer(e.get("HTTP_AUTHORIZATION", ""))
                     user = store.authenticate(db, token)
                     if not user:
                         raise PermissionError()
                     who = tuple(user)
+                    event = "authorization-denied"
                     if method == "POST":
-                        if (
-                            e.get("CONTENT_TYPE", "").split(";")[0]
-                            != "application/json"
-                        ):
-                            raise ValueError("Use a JSON request.")
-                        n = int(e.get("CONTENT_LENGTH") or 0)
-                        if not 0 < n <= 7 * 1024 * 1024:
-                            raise ValueError("Request exceeds the import limit.")
-                        body = json.loads(e["wsgi.input"].read(n))
-                        if not isinstance(body, dict):
-                            raise ValueError("Expected a JSON object.")
+                        body = security_controls.read_json(e)
                     else:
                         body = {}
                     result = self.route(db, who, method, path, body)
@@ -224,10 +208,15 @@ class Application:
                             result, default=str, allow_nan=False
                         ).encode()
         except PermissionError:
+            self.security_events.record(event)
             status, payload = (
                 "403 Forbidden",
                 b'{"error":"Access denied. Open your workspace with a valid access key."}',
             )
+        except security_controls.RequestRejected as exc:
+            self.security_events.record("input-rejected")
+            status = exc.status
+            payload = json.dumps({"error": str(exc)}).encode()
         except (ValueError, KeyError, TypeError, IndexError) as exc:
             msg = (
                 str(exc) if type(exc) is ValueError else "Invalid request or selection."
@@ -239,6 +228,7 @@ class Application:
         except LookupError:
             status, payload = "404 Not Found", b'{"error":"Resource unavailable."}'
         except Exception:  # noqa: BLE001 - suppress sensitive server details at the HTTP boundary
+            self.security_events.record("internal-error")
             status, payload = (
                 "500 Internal Server Error",
                 b'{"error":"Workspace operation failed. Check local storage and retry."}',
@@ -682,6 +672,7 @@ def main():
     keys = p.add_mutually_exclusive_group()
     keys.add_argument("--issue-key", nargs=2, metavar=("COMPANY", "USER"))
     keys.add_argument("--revoke-key", nargs=2, metavar=("COMPANY", "USER"))
+    keys.add_argument("--security-status", action="store_true", help="Show local sampled security detections without secrets.")
     keys.add_argument("--create-store", nargs=3, metavar=("COMPANY", "OWNER", "STORE"),
                       help="Provision a store for an existing account from the server console.")
     p.add_argument("--key-ttl-days", type=int, help="New key lifetime (1–365 days; shared default 30).")
@@ -699,14 +690,13 @@ def main():
     os.umask(0o077)
     args.db.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     origin = args.shared_origin or f"http://127.0.0.1:{args.port}"
-    if args.shared_origin and (
-        urlsplit(origin).scheme != "https"
-        or not urlsplit(origin).hostname
-        or urlsplit(origin).path
-        or urlsplit(origin).username
-    ):
+    if args.shared_origin and not security_controls.shared_origin_valid(origin):
         p.error("Use a public HTTPS origin without a path.")
     app = Application(args.db, origin, bool(args.shared_origin))
+    if args.security_status:
+        with contextlib.closing(store.connect(args.db)) as db:
+            print(json.dumps(security_controls.status(db), indent=2))
+        return
     if args.issue_key:
         ttl = args.key_ttl_days if args.key_ttl_days is not None else (30 if args.shared_origin else None)
         with contextlib.closing(store.connect(args.db)) as db, db:

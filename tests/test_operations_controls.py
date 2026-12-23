@@ -6,13 +6,13 @@ import unittest
 import app
 import store
 from extract import extract
-from test_workspace import Workspace
+import test_workspace
 
 COLS = {"sku": 0, "name": 1, "quantity": 2, "reorder_at": 3}
 
 class OperationsControls(unittest.TestCase):
     def setUp(self):
-        self.fx = Workspace()
+        self.fx = test_workspace.Workspace()
         self.fx.setUp()
         self.addCleanup(self.fx.doCleanups)
         self.site = self.fx.call("inventory-store", {"name": "Practice shop"})["id"]

@@ -65,7 +65,7 @@ let state,
   filter = "All",
   search = "",
   token = sessionStorage.getItem("omni.key") || "";
-if (location.hash) {
+if (/^#[A-Za-z0-9_-]{43}$/.test(location.hash)) {
   token = location.hash.slice(1);
   history.replaceState(null, "", location.pathname);
   sessionStorage.setItem("omni.key", token);
@@ -98,7 +98,9 @@ async function api(path, body, download = false) {
     try {
       msg = (await r.json()).error;
     } catch {}
-    throw Error(msg);
+    const error = Error(msg);
+    error.status = r.status;
+    throw error;
   }
   return download ? r.blob() : r.json();
 }
@@ -171,6 +173,12 @@ async function navigate(tab) {
   $("#page").focus();
 }
 function render() {
+  $("#lock-workspace").hidden = false;
+  $("#lock-workspace").onclick = () => {
+    sessionStorage.removeItem("omni.key");
+    token = "";
+    location.replace(location.pathname);
+  };
   $("#identity").textContent = state.tenant + " · " + state.user;
   $("#edition").textContent = state.shared
     ? "Shared workspace"
@@ -2093,14 +2101,23 @@ async function start() {
   try {
     await refresh();
   } catch (e) {
+    if (e.status === 403) {
+      sessionStorage.removeItem("omni.key");
+      token = "";
+    }
     const key = input("", "password");
+    key.autocomplete = "off";
+    key.spellcheck = false;
+    $("#lock-workspace").hidden = true;
     $("#page").replaceChildren(
       title("Open your workspace", "Enter your provisioned workspace key."),
       field("Workspace key", key),
       btn(
         "Open workspace",
         async () => {
-          token = key.value;
+          const proposed = key.value.trim();
+          if (!/^[A-Za-z0-9_-]{43}$/.test(proposed)) throw Error("Enter a valid workspace key.");
+          token = proposed;
           await refresh();
           sessionStorage.setItem("omni.key", token);
           notice("");

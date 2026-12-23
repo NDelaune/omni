@@ -9,6 +9,7 @@ import inventory
 import inventory_mappings
 import inventory_identity
 import inventory_movement
+import security_controls
 from engine import report, validate
 
 
@@ -46,6 +47,7 @@ def initialize(path):
         inventory_mappings.initialize(db)
         inventory_identity.initialize(db)
         inventory_movement.initialize(db)
+        security_controls.initialize(db)
 
 
 def issue(db, tenant, user, *, ttl_days=None):

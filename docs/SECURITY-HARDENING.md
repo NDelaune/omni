@@ -1,0 +1,12 @@
+# Defensive security controls (local review candidate)
+
+The security review follows OWASP REST Security, HTTP Headers and Logging guidance:
+- https://cheatsheetseries.owasp.org/cheatsheets/REST_Security_Cheat_Sheet.html
+- https://cheatsheetseries.owasp.org/cheatsheets/HTTP_Headers_Cheat_Sheet.html
+- https://cheatsheetseries.owasp.org/cheatsheets/Logging_Cheat_Sheet.html
+
+Implemented: strict Bearer token parsing (random server-generated keys remain hashed in SQLite), exact Host/Origin and browser fetch-site checks, bounded uncompressed UTF-8 JSON body, duplicate field rejection, finite-number and depth checks, correct resource limit responses, stronger browser response policies, HTTPS-only shared origin validation, and an explicit local workspace lock (clears the tab's access key; does not revoke the underlying key). Server-generated access keys can be revoked with the existing server CLI; use per-person keys, never share them.
+
+Security detection samples are server-local and grouped by fixed category and UTC minute. They contain no token, raw input, file data, URLs, IP addresses, or personal identities. At most one sample per category per minute/process is recorded; old samples are removed on subsequent recorded events and the CLI only reports the trailing 14 days. These are indicators, not exact incident counts. Failed logging does not allow a rejected request. An authorized server operator can inspect with `python app.py --db <workspace-path> --security-status`. Store role changes, movement approvals, alias approvals and count reversals remain separately recorded business audit events.
+
+**Residual risks / deployment checklist**: local loopback is not a security sandbox; protect the operating system account, service credentials, databases, backups and encryption keys. SQLite is not encrypted by this change, and data in the workspace and backups is sensitive. Use full-disk encryption and filesystem permissions with tested restoration; restrict access to the service account. Shared deployments still require independently configured TLS reverse proxy, request rate/connection limits, certificate renewal, separate identities, key rotation, monitored security events, parser isolation and encrypted storage/backups. Review dependency advisories before release and test upgrades. Define retention, recovery point/time objectives, breach response and real least-privilege staff acceptance. Do not expose the loopback listener publicly or treat these tests as a penetration test, zero-trust certification or compliance claim.

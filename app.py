@@ -18,6 +18,7 @@ from waitress import create_server
 
 import batch_import
 import inventory
+import inventory_correction
 import inventory_discrepancy
 import inventory_mappings
 import stock_review
@@ -362,6 +363,12 @@ class Application:
             return inventory.get_inventory(db, who, b)
         if method == "POST" and path == "/api/inventory-item-history":
             return inventory.item_history(db, who, b)
+        if method == "POST" and path == "/api/inventory-corrections":
+            return inventory_correction.history(db, who, b)
+        if method == "POST" and path == "/api/inventory-correction-preview":
+            return inventory_correction.preview(db, who, b)
+        if method == "POST" and path == "/api/inventory-correction-save":
+            return inventory_correction.save(db, who, b, store.now())
         if method == "POST" and path == "/api/inventory-discrepancy":
             return inventory_discrepancy.reconcile(db, who, b)
         if method == "POST" and path == "/api/catalog-entry":
@@ -590,6 +597,8 @@ class Application:
             ).fetchone():
                 raise PermissionError()
             if path.endswith("delete"):
+                if db.execute("SELECT 1 FROM inventory_batches b JOIN inventory_voids v ON v.batch_id=b.id WHERE b.source_id=?", (sid,)).fetchone():
+                    raise ValueError("This file preserves evidence for a reversed count and cannot be deleted.")
                 for rule in db.execute(
                     "SELECT rowid,proof FROM rules WHERE tenant=?", (who[0],)
                 ).fetchall():

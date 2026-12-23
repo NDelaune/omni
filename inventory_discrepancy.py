@@ -40,7 +40,8 @@ def reconcile(db, who, body):
     for day in (opening, closing):
         rows = db.execute(
             """SELECT l.on_hand FROM inventory_count_rows l JOIN inventory_batches b ON b.id=l.batch_id
-               WHERE b.store_id=? AND l.sku=? AND b.counted_on=? LIMIT 2""",
+               WHERE b.store_id=? AND l.sku=? AND b.counted_on=?
+               AND NOT EXISTS (SELECT 1 FROM inventory_voids v WHERE v.batch_id=b.id) LIMIT 2""",
             (site["id"], sku, day),
         ).fetchall()
         if len(rows) != 1:

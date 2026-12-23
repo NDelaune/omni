@@ -31,6 +31,7 @@ def review(db, allowed_stores, body, *, today=None):
            row_number() OVER (PARTITION BY b.store_id,l.sku ORDER BY b.counted_on DESC,b.id DESC) AS rank
         FROM inventory_batches b JOIN inventory_count_rows l ON l.batch_id=b.id
         WHERE b.store_id IN (SELECT value FROM json_each(?))
+        AND NOT EXISTS (SELECT 1 FROM inventory_voids v WHERE v.batch_id=b.id)
     ), flagged AS (
         SELECT store_id,sku,item_name,on_hand,reorder_at,counted_on,
           on_hand=0 AS out, (on_hand>0 AND reorder_at IS NOT NULL AND on_hand<=reorder_at) AS low,

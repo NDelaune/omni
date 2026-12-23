@@ -946,6 +946,51 @@ async function showItemHistory(site, sku, stillCurrent) {
   );
 }
 
+async function correctionsCenter(site, offset = 0) {
+  const report = await api("inventory-corrections", {store: site.id, offset});
+  modal(node("h2", site.name + " / Correct a count"),
+    node("p", "Reverse an incorrect saved count. Original data and the reason remain in history. Newer valid counts stay unchanged."),
+    ...(report.rows.length ? [grid(["Count date", "File", "Items", "Status", "Correction"], report.rows.map((r) => [
+      r.counted_on, r.source, String(r.item_count), r.voided_at ? "Reversed" : "Saved",
+      r.voided_at ? box("", node("p", r.reason), node("small", r.actor + " / " + r.voided_at)) :
+        btn("Review reversal", () => correctionReview(site,r,offset))
+    ]))] : [node("p", "No saved count batches.")]),
+    box("actions", ...(offset ? [btn("Previous page", () => correctionsCenter(site, Math.max(0,offset-100)))] : []),
+      ...(report.next_offset != null ? [btn("Next page", () => correctionsCenter(site, report.next_offset))] : []))
+  );
+}
+function correctionReview(site, batch, offset) {
+  const reason = input(""); reason.maxLength = 240;
+  modal(node("h2", "Review reversal for " + site.name),
+    node("p", batch.counted_on + " / " + batch.source + " / " + batch.item_count + " items"),
+    node("p", "Enter a short correction reason. Avoid private personal details."),
+    field("Reason for correction", reason),
+    box("actions", btn("Back to history", () => correctionsCenter(site, offset)),
+      btn("Preview reversal", async () => {
+        const body = {store: site.id, batch: batch.id, reason: reason.value};
+        const p = await api("inventory-correction-preview", body);
+        const confirm = input("", "checkbox");
+        modal(node("h2", "Confirm correction preview"),
+          node("p", "Reason: " + p.reason),
+          box("metrics", metric("Current items affected", p.changed), metric("Become unknown", p.unknown),
+            metric("Newer counts unchanged", p.unchanged)),
+          node("p", "Only this batch is marked reversed. An earlier valid count returns if available; otherwise the count is unknown, not zero."),
+          ...(p.sample.length ? [grid(["Item code", "Current count", "After reversal", "Earlier count date"], p.sample.map(r =>
+            [r.sku, String(r.before), r.after == null ? "Unknown" : String(r.after), r.after_date || "No earlier count"]))] : []),
+          ...(p.changed > p.sample.length ? [node("p", "Showing first " + p.sample.length + " of " + p.changed + " affected items.")] : []),
+          field("I reviewed the effect and confirm this reversal.", confirm),
+          box("actions", btn("Back to history", () => correctionsCenter(site, offset)),
+            btn("Reverse this count", async () => {
+              if (!confirm.checked) throw Error("Check the confirmation box before reversing this count.");
+              await api("inventory-correction-save", {...body, receipt: p.receipt, confirm:true});
+              $("dialog").close();
+              await refresh();
+              notice("Count reversed. The original evidence and reason remain in correction history.");
+            }, "accent")))
+      }, "accent"))
+  );
+}
+
 function inventoryPage() {
   const area = box("", node("p", "Loading your stores…"));
   api("inventory-stores").then(({ stores }) => {
@@ -969,6 +1014,7 @@ function inventoryPage() {
         ...(canCount ? [btn("Import a count file", () => importer("Inventory"), "accent"),
                         btn("Use an imported file", () => inventoryCount(site.id, site.name))] : []),
         btn("Stock review", () => stockReview(stores)),
+        ...(["owner", "manager"].includes(site?.role) ? [btn("Correct a count", () => correctionsCenter(site))] : []),
         ...(site?.role === "owner" && state.shared ? [btn("Manage store access", () => manageStoreAccess(site))] : []),
         ...(!state.shared ? [btn("Add another store", addInventoryStore)] : []),
       );
@@ -1008,8 +1054,8 @@ function inventoryPage() {
           ...(report.next_offset != null ? [btn("Next page", () => load(report.next_offset))] : []),
           ...(report.history.length ? [btn("Count history", () => modal(
             node("h2", report.store.name + " · Count history"),
-            grid(["Count date", "File", "Items", "Source version"], report.history.map((h) =>
-              [h.counted_on, h.source, String(h.item_count), h.source_version.slice(0, 12)])),
+            grid(["Count date", "File", "Items", "Source version", "Status"], report.history.map((h) =>
+              [h.counted_on, h.source, String(h.item_count), h.source_version.slice(0, 12), h.reversed ? "Reversed" : "Saved"])),
           ))] : []),
         ),
       );
@@ -1129,6 +1175,7 @@ function inventoryCount(store, storeName, sourceId, presetDate, presetColumns, p
             if (warnings.length && !reviewed.checked)
               throw Error("Please review the highlighted warnings and check the confirmation box before saving.");
             const result = await api("inventory-save", { ...payload, previous: p.previous,
+                correction_revision: p.correction_revision,
               quality_acknowledged: warnings.length ? reviewed.checked : false,
               quality_receipt: p.quality_receipt });
             $("dialog").close();

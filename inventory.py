@@ -51,6 +51,16 @@ def initialize(db):
         reorder_at INTEGER CHECK(reorder_at IS NULL OR reorder_at>=0), location TEXT NOT NULL,
         PRIMARY KEY(batch_id,sku)
       );
+      CREATE TABLE IF NOT EXISTS inventory_voids(
+        batch_id INTEGER PRIMARY KEY REFERENCES inventory_batches(id) ON DELETE RESTRICT,
+        store_id INTEGER NOT NULL REFERENCES inventory_stores(id) ON DELETE RESTRICT,
+        actor TEXT NOT NULL, reason TEXT NOT NULL, voided_at TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS inventory_void_store ON inventory_voids(store_id);
+      CREATE TRIGGER IF NOT EXISTS inventory_void_no_update BEFORE UPDATE ON inventory_voids
+        BEGIN SELECT RAISE(ABORT,'Inventory correction evidence is immutable'); END;
+      CREATE TRIGGER IF NOT EXISTS inventory_void_no_delete BEFORE DELETE ON inventory_voids
+        BEGIN SELECT RAISE(ABORT,'Inventory correction evidence is immutable'); END;
     """)
 
 
@@ -283,11 +293,16 @@ def last_batch(db, store_id):
     ).fetchone()[0]
 
 
+
+def correction_revision(db, store_id):
+    return db.execute("SELECT count(*) FROM inventory_voids WHERE store_id=?", (store_id,)).fetchone()[0]
+
+
 def recent_for_skus(db, store_id):
     return {r["sku"]: r["counted_on"] for r in db.execute(
         """SELECT l.sku, max(b.counted_on) AS counted_on
            FROM inventory_count_rows l JOIN inventory_batches b ON b.id=l.batch_id
-           WHERE b.store_id=? GROUP BY l.sku""",
+           WHERE b.store_id=? AND NOT EXISTS (SELECT 1 FROM inventory_voids v WHERE v.batch_id=b.id) GROUP BY l.sku""",
         (store_id,),
     )}
 
@@ -335,7 +350,8 @@ def quality_review(db, who, body, site, source, counted, columns, items, previou
     if not warnings:
         return warnings, None
     exact = json.dumps([who, site, source["id"], source["head"], counted,
-                        columns, body.get("remember_mapping", False), items, previous, current, warnings],
+                        columns, body.get("remember_mapping", False), items, previous,
+                        correction_revision(db, site["id"]), current, warnings],
                        sort_keys=True, separators=(",", ":")).encode()
     receipt = hmac.new(_WARNING_KEY, exact, hashlib.sha256).hexdigest()
     return warnings, receipt
@@ -347,7 +363,8 @@ def preview(db, who, body):
     previous = last_batch(db, site["id"])
     warnings, receipt = quality_review(db, who, body, site, source, counted, columns, items, previous)
     return {"store": site, "file": source["name"], "counted_on": counted,
-            "previous": previous, "quality_warnings": warnings, "quality_receipt": receipt,
+            "previous": previous, "correction_revision": correction_revision(db, site["id"]),
+            "quality_warnings": warnings, "quality_receipt": receipt,
             "item_count": len(items), "out": sum(r["status"] == "out" for r in items),
             "low": sum(r["status"] == "low" for r in items),
             "historical": sum(recent.get(r["sku"], "") > counted for r in items),
@@ -363,9 +380,14 @@ def save(db, who, body, now):
         (site["id"], import_key),
     ).fetchone()
     if previous_row:
+        if db.execute("SELECT 1 FROM inventory_voids WHERE batch_id=?", (previous_row["id"],)).fetchone():
+            raise ValueError("This exact saved count was reversed. Import a corrected version before saving another count.")
         return {"batch": previous_row["id"], "item_count": len(items), "duplicate": True}
     if type(body.get("previous")) is not int or body["previous"] != last_batch(db, site["id"]):
         raise ValueError("This store changed since preview. Preview the count again.")
+    rev = body.get("correction_revision", 0)
+    if type(rev) is not int or rev != correction_revision(db, site["id"]):
+        raise ValueError("A store count was reversed since preview. Preview the count again.")
     warnings, receipt = quality_review(db, who, body, site, source, counted, columns, items, body["previous"])
     supplied = body.get("quality_receipt")
     if warnings or supplied is not None or body.get("quality_acknowledged") is True:
@@ -405,6 +427,7 @@ LATEST = """WITH ranked AS (
            ROW_NUMBER() OVER(PARTITION BY l.sku ORDER BY b.counted_on DESC,b.id DESC) AS rank
     FROM inventory_batches b JOIN inventory_count_rows l ON l.batch_id=b.id
     JOIN sources s ON s.id=b.source_id WHERE b.store_id=?
+    AND NOT EXISTS (SELECT 1 FROM inventory_voids v WHERE v.batch_id=b.id)
   ), current AS (SELECT * FROM ranked WHERE rank=1)"""
 
 def redact_unshared_sources(db, who, records, history):
@@ -455,7 +478,8 @@ def get_inventory(db, who, body):
         row["status"] = status(row["on_hand"], row["reorder_at"])
     history = [dict(r) for r in db.execute("""
       SELECT b.id,b.counted_on,b.recorded_at,b.source_id,b.source_version,s.name AS source,
-        (SELECT count(*) FROM inventory_count_rows l WHERE l.batch_id=b.id) AS item_count
+        (SELECT count(*) FROM inventory_count_rows l WHERE l.batch_id=b.id) AS item_count,
+        EXISTS(SELECT 1 FROM inventory_voids v WHERE v.batch_id=b.id) AS reversed
       FROM inventory_batches b JOIN sources s ON s.id=b.source_id
       WHERE b.store_id=? ORDER BY b.counted_on DESC,b.id DESC LIMIT 20
       """, (site["id"],))]
@@ -475,6 +499,7 @@ def item_history(db, who, body):
       SELECT b.counted_on,b.recorded_at,l.item_name,l.on_hand,l.reorder_at
       FROM inventory_batches b JOIN inventory_count_rows l ON l.batch_id=b.id
       WHERE b.store_id=? AND l.sku=?
+      AND NOT EXISTS (SELECT 1 FROM inventory_voids v WHERE v.batch_id=b.id)
       ORDER BY b.counted_on DESC,b.id DESC LIMIT ?
       """, (site["id"], sku, LIMIT + 1))]
     for row in rows:

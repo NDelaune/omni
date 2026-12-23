@@ -29,6 +29,7 @@ def plan(db, allowed_stores, body, *, today=None):
                              ORDER BY b.counted_on DESC,b.id DESC) AS rank
         FROM inventory_batches b JOIN inventory_count_rows l ON l.batch_id=b.id
         WHERE b.store_id IN (SELECT value FROM json_each(?))
+        AND NOT EXISTS (SELECT 1 FROM inventory_voids v WHERE v.batch_id=b.id)
       )
       SELECT store_id,sku,item_name,on_hand,reorder_at,counted_on
       FROM ranked WHERE rank=1 AND counted_on>? AND counted_on<=?

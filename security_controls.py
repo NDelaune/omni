@@ -64,6 +64,7 @@ EXPENSIVE_ROUTES = frozenset({
     "/api/sql-export-preview", "/api/sql-export-download", "/api/transform-preview",
     "/api/transform-save", "/api/relationship-preview", "/api/workbook",
     "/api/inventory-movement-preview", "/api/inventory-movement-save", "/api/inventory-forecast",
+    "/api/document-converter-preview", "/api/document-converter-download",
 })
 
 

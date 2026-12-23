@@ -1708,6 +1708,71 @@ function transformationStudio() {
     field("Source file", source), field("New filename (.xlsx)", output), controls);
   renderControls();
 }
+function documentConverter() {
+  const usable=state.sources.filter(s=>!s.warning);
+  if (!usable.length) {
+    modal(node("h2","Convert business documents"),node("p","Import a file or SQL snapshot first."));
+    return;
+  }
+  const source=select(usable.map(s=>[String(s.id),s.name]),String(usable[0].id));
+  const output=box("");
+  let generation=0;
+  const open=async()=>{
+    const run=++generation;
+    output.replaceChildren(node("p","Checking available sections..."));
+    try {
+      const selected=usable.find(s=>String(s.id)===source.value);
+      const meta=await api("document-converter-describe",{source:selected.id,version:selected.version});
+      if(run!==generation || !output.isConnected) return;
+      if(!meta.tables.length) {output.replaceChildren(node("p","No visible source sections."));return;}
+      const table=select(meta.tables.map(t=>[t.name,t.name+" ("+t.rows+" imported rows)"]),meta.tables[0].name);
+      const header=input("1","number"),end=input("2","number");
+      const format=select([["xlsx","Excel (literal text)"],["csv","CSV"],["tsv","TSV"],["json","JSON"],
+        ["xml","XML"],["docx","Word table"],["pdf","PDF table"],["sqlite","SQLite database"]],"xlsx");
+      const preview=box("");
+      let reviewId=0;
+      function invalidate(){reviewId++;preview.replaceChildren();}
+      function range(){
+        const t=meta.tables.find(t=>t.name===table.value);
+        header.value=String(t.header);end.value=String(t.end);invalidate();
+      }
+      table.onchange=range;
+      for(const c of [header,end,format]) c.oninput=invalidate;
+      output.replaceChildren(field("Imported table or text section",table),
+        box("grid",field("Header row (imported row position)",header),field("Last included row (inclusive)",end)),
+        field("Download format",format),
+        btn("Preview conversion",async()=>{
+          const id=++reviewId;
+          preview.replaceChildren(node("p","Building a bounded preview..."));
+          try{
+            const body={source:selected.id,version:selected.version,table:table.value,
+              header:Number(header.value),end:Number(end.value),format:format.value};
+            const r=await api("document-converter-preview",body);
+            if(run!==generation || id!==reviewId || !preview.isConnected)return;
+            const confirm=input("","checkbox");
+            preview.replaceChildren(node("p",r.name+": "+r.rows+" data rows, "+r.headers.length+" columns. Preview file size "+r.preview_bytes+" bytes; preview shows up to 12 rows."),
+              ...r.warnings.map(w=>node("p",w,"alert")),grid(r.headers,r.sample),
+              field("I reviewed the exact selection, format and limitations and want a separate download.",confirm),
+              btn("Download converted file",async()=>{
+                if(!confirm.checked)throw Error("Confirm the reviewed conversion first.");
+                if(run!==generation || id!==reviewId||!preview.isConnected)throw Error("Preview is no longer current.");
+                const blob=await api("document-converter-download",{...body,receipt:r.receipt,confirm:true},true);
+                if(run!==generation||id!==reviewId||!preview.isConnected)return;
+                const url=URL.createObjectURL(blob),a=node("a");
+                a.href=url;a.download=r.name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+                notice("Downloaded converted data. The original is unchanged.");
+              },"accent"));
+          }catch(e){if(run===generation&&id===reviewId&&preview.isConnected)preview.replaceChildren(node("p",e.message,"alert"));}
+        },"accent"),preview);
+      range();
+    }catch(e){if(run===generation&&output.isConnected)output.replaceChildren(node("p",e.message,"alert"));}
+  };
+  source.onchange=open;
+  modal(node("h2","Convert business documents"),
+    node("p","Choose imported data, review the selection, then download a file in a compatible format. Originals stay unchanged."),
+    field("Source file",source),output);
+  open();
+}
 function explore() {
   const sourceQuery = input(),
     hits = box("");
@@ -1760,6 +1825,7 @@ function explore() {
       node("p", "Clean your data, check how tables connect, then build a separate database. Originals stay unchanged."),
       box("task-grid",
         taskCard("Open transformation studio", "Clean or combine your files and save a reviewed copy.", transformationStudio),
+        taskCard("Convert business documents", "Review imported data and download it as Excel, CSV, Word, PDF or another compatible format.", documentConverter),
         taskCard("Connect two tables", "Check matching item codes and spot missing or repeated keys.", dataRelationshipBuilder),
         taskCard("Build SQL database", "Choose tables, data types and relationships and download a SQLite database.", databaseExportBuilder, true)
       ),

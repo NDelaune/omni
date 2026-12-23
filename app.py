@@ -18,6 +18,7 @@ from waitress import create_server
 
 import batch_import
 import database_export
+import document_converter
 import data_relationships
 
 
@@ -420,6 +421,12 @@ class Application:
             return inventory_forecast.forecast(db, who, b)
         if method == "POST" and path == "/api/inventory-discrepancy":
             return inventory_discrepancy.reconcile(db, who, b)
+        if method == "POST" and path == "/api/document-converter-describe":
+            return document_converter.describe(db, who, b)
+        if method == "POST" and path == "/api/document-converter-preview":
+            return document_converter.preview(db, who, b)
+        if method == "POST" and path == "/api/document-converter-download":
+            return document_converter.download(db, who, b)
         if method == "POST" and path == "/api/transform-describe":
             return transform_studio.describe(db, who, b)
         if method == "POST" and path == "/api/transform-preview":

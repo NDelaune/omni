@@ -863,6 +863,112 @@ function stockReview(stores) {
   refreshView();
 }
 
+const movementKindOptions = [
+  ["", "All movement types"], ["receipt", "Delivery / receipt"], ["sale", "Sale"],
+  ["transfer_in", "Transfer in"], ["transfer_out", "Transfer out"],
+  ["return_in", "Return in"], ["return_out", "Return to supplier"]
+];
+
+function movementLedger(site) {
+  const query = input("", "search"), kind = select(movementKindOptions, "");
+  query.placeholder = "Item code or movement ID";
+  const start = input("", "date"), end = input("", "date"), output = box("");
+  output.setAttribute("aria-live", "polite");
+  let generation = 0;
+  const load = async (offset = 0) => {
+    const g = ++generation;
+    const r = await api("inventory-movement-list", {store:site.id, query:query.value, kind:kind.value,
+      start:start.value, end:end.value, offset});
+    if (g !== generation || !output.isConnected) return;
+    output.replaceChildren(
+      ...(r.rows.length ? [grid(["Date", "Item code", "Movement ID", "Type", "Quantity", "Signed effect", "Approved by", "Approved at", "Evidence"],
+        r.rows.map(x => [x.movement_date,x.sku,x.movement_id,
+          movementKindOptions.find(([k]) => k===x.kind)?.[1] || x.kind,
+          String(x.quantity), String(x.signed), x.approved_by, date(x.approved_at), x.source_id == null ? x.location :
+          "Version " + x.source_version.slice(0,12) + " / " + x.location]))] :
+        [node("p", "No approved movements match this search.")]),
+      box("actions", ...(offset ? [btn("Previous page", () => load(Math.max(0,offset-100)))] : []),
+        ...(r.next_offset != null ? [btn("Next page", () => load(r.next_offset))] : []))
+    );
+  };
+  for (const c of [query,kind,start,end]) c.onchange=() => {
+    generation++; output.replaceChildren(node("p", "Choose Search ledger to apply the new filters."));
+  };
+  modal(node("h2", "Movement ledger: " + site.name),
+    node("p", "Approved deliveries, sales, transfers and returns. These records do not change saved physical counts. Item codes must exactly match the count codes."),
+    box("actions", ...(["owner","manager"].includes(site.role) ? [btn("Approve movement file", () => approveMovementFile(site), "accent")] : []),
+      btn("Compare expected stock", () => reconcileLedger(site))),
+    box("grid",field("Find movement or item",query),field("Movement type",kind),
+      field("From date (optional)",start),field("To date (optional)",end)),
+    btn("Search ledger", () => load(), "accent"), output);
+  load().catch(e => notice(e.message));
+}
+
+function approveMovementFile(site) {
+  const sources = state.sources.filter(s => s.config.role === "reference");
+  const source = select([["","Choose your movement Reference file"],...sources.map(s => [String(s.id),s.name])],"");
+  const output = box("");
+  let generation=0;
+  source.onchange=() => {generation++; output.replaceChildren();};
+  modal(node("h2","Approve movement evidence: " + site.name),
+    node("p","First import a Reference CSV in My files. The exact headers are: store_id, sku, movement_date, movement_id, kind, quantity. Every row must have store ID " + site.id + "; dates YYYY-MM-DD, unique movement IDs, unsigned whole quantities, and types receipt, sale, transfer_in, transfer_out, return_in or return_out."),
+    node("p","Use one store per file and item codes matching saved counts. Only the file owner can approve it. Approved movement facts are shared with assigned store members and retained as ledger facts if the original file is removed. This does not share the original file."),
+    field("Movement file",source),
+    btn("Preview movements",async () => {
+      const selected=sources.find(s => String(s.id)===source.value);
+      if (!selected) throw Error("Choose an imported Reference file.");
+      const request=++generation;
+      const body={store:site.id,source:selected.id,version:selected.version};
+      const r=await api("inventory-movement-preview",body);
+      if (request!==generation || !output.isConnected) return;
+      const checked=input("","checkbox");
+      const save=btn("Approve and save ledger movements",async () => {
+        if(request!==generation || !output.isConnected) throw Error("Preview is no longer current.");
+        const result=await api("inventory-movement-save",{...body,receipt:r.receipt,confirm:checked.checked});
+        if(request!==generation || !output.isConnected) return;
+        output.replaceChildren(node("p", result.already_approved ?
+          "This version is already approved. Nothing was added." : result.saved + " movement rows saved. Physical counts are unchanged."),
+          btn("Open movement ledger",() => movementLedger(site)));
+      },"accent");
+      output.replaceChildren(node("p",r.count + " movement rows ready for review. No physical counts are changed."),
+        grid(["Date","Item code","Movement ID","Type","Quantity","Source row"],r.rows.map(x => [
+          x.movement_date,x.sku,x.movement_id,x.kind,String(x.quantity),x.location])),
+        ...(r.truncated ? [node("p","Preview shows first 100 rows. Review the entire original file before confirming.")] : []),
+        ...(r.already_approved ? [node("p","This source version is already approved.")] :
+          [field("I reviewed the full file and approve these movement facts for this store's shared ledger.", checked),save]));
+    },"accent"), output,btn("Back to ledger",() => movementLedger(site)));
+}
+
+function reconcileLedger(site,initialSku="") {
+  const sku=input(initialSku), opening=input("","date"), closing=input("","date");
+  const complete=input("","checkbox"), boundaries=input("","checkbox"), output=box("");
+  let generation=0;
+  for(const c of [sku,opening,closing]) c.onchange=() => {
+    generation++; complete.checked=false; boundaries.checked=false; output.replaceChildren();
+  };
+  for(const c of [complete,boundaries]) c.onchange=() => {generation++;output.replaceChildren();};
+  modal(node("h2","Compare expected stock: " + site.name),
+    node("p","Compare two existing physical count snapshots using approved movement ledger evidence between the dates. An unconfirmed or ambiguous interval remains unknown."),
+    field("Exact item code used in stored counts",sku),field("Opening count date",opening),
+    field("Closing count date",closing),
+    field("I confirm all movements for this store, item and interval are approved in the ledger without overlaps.",complete),
+    field("I confirm no movements occurred on either count date.",boundaries),
+    btn("Calculate expected stock",async () => {
+      const g=++generation;
+      const r=await api("inventory-movement-reconcile",{store:site.id,sku:sku.value,
+        opening_date:opening.value,closing_date:closing.value,complete:complete.checked,boundaries_clear:boundaries.checked});
+      if(g!==generation || !output.isConnected) return;
+      output.replaceChildren(box("metrics",metric("Opening count",qty(r.opening)),
+        metric("Net movements",qty(r.net_movement)),metric("Expected closing",qty(r.expected)),
+        metric("Physical closing",qty(r.actual)),metric("Variance (actual - expected)",qty(r.variance))),
+        ...r.reasons.map(x => node("p",x,"alert")),
+        ...(!r.reasons.length ? [node("p","Comparison only; not a live stock balance."),
+          ...(r.trace.length ? [grid(["Date","Movement","Type","Quantity","Effect"],r.trace.map(x=>[
+            x.movement_date,x.movement_id,x.kind,String(x.quantity),String(x.signed)]))]
+            : [node("p","No ledger records in the confirmed interval.")])] : []));
+    },"accent"),output,btn("Back to ledger",() => movementLedger(site)));
+}
+
 function investigateDiscrepancy(site, sku, rows) {
   const dates = [...new Set(rows.map((r) => r.counted_on))].sort();
   const sources = state.sources.filter((s) => s.config.role === "reference");
@@ -1055,6 +1161,7 @@ function inventoryPage() {
         btn("Stock review", () => stockReview(stores)),
         ...(["owner", "manager"].includes(site?.role) ? [btn("Correct a count", () => correctionsCenter(site))] : []),
         ...(site && ["owner", "manager"].includes(site.role) ? [btn("Product identities", () => productIdentities(site))] : []),
+        btn("Movement ledger", () => movementLedger(site)),
         ...(site?.role === "owner" && state.shared ? [btn("Manage store access", () => manageStoreAccess(site))] : []),
         ...(!state.shared ? [btn("Add another store", addInventoryStore)] : []),
       );

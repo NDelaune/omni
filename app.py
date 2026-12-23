@@ -22,6 +22,7 @@ import inventory_correction
 import inventory_discrepancy
 import inventory_mappings
 import inventory_identity
+import inventory_movement
 import stock_review
 import stock_balance
 import store
@@ -382,6 +383,17 @@ class Application:
             return inventory_correction.preview(db, who, b)
         if method == "POST" and path == "/api/inventory-correction-save":
             return inventory_correction.save(db, who, b, store.now())
+        if method == "POST" and path == "/api/inventory-movement-preview":
+            return inventory_movement.preview(db, who, b)
+        if method == "POST" and path == "/api/inventory-movement-save":
+            result = inventory_movement.save(db, who, b, store.now())
+            if result["saved"]:
+                store.audit(db, who, "approve-inventory-movements", b["source"])
+            return result
+        if method == "POST" and path == "/api/inventory-movement-list":
+            return inventory_movement.listing(db, who, b)
+        if method == "POST" and path == "/api/inventory-movement-reconcile":
+            return inventory_movement.reconcile(db, who, b)
         if method == "POST" and path == "/api/inventory-discrepancy":
             return inventory_discrepancy.reconcile(db, who, b)
         if method == "POST" and path == "/api/catalog-entry":

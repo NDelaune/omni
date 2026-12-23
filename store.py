@@ -8,6 +8,7 @@ from datetime import UTC, datetime, timedelta
 import inventory
 import inventory_mappings
 import inventory_identity
+import inventory_movement
 from engine import report, validate
 
 
@@ -44,6 +45,7 @@ def initialize(path):
         inventory.initialize(db)
         inventory_mappings.initialize(db)
         inventory_identity.initialize(db)
+        inventory_movement.initialize(db)
 
 
 def issue(db, tenant, user, *, ttl_days=None):

@@ -246,6 +246,22 @@ class ConverterMatrix(unittest.TestCase):
         self.assertTrue(any("other imported rows" in w for w in report["warnings"]))
         fx.call("document-converter-preview",{**ref,"table":"Hidden","format":"json"},status=400)
 
+    def test_ten_thousand_rows_exact_and_overflow_rejected(self):
+        from transform_studio import checked
+        fx=self.workspace()
+        rows=[[f"{i:08}",str(i%13),"Practice"] for i in range(1,10002)]
+        raw=("sku,qty,note\n"+"\n".join(",".join(r) for r in rows)+"\n").encode()
+        ref=self.import_raw(fx,"row-boundary.csv",raw)
+        fx.call("document-converter-preview",{**ref,"format":"xlsx"},status=400)
+        actual,output=self.convert(fx,{**ref,"end":10001},"xlsx")
+        self.assertEqual(actual["rows"],10000)
+        self.independently_read("xlsx",output,HEAD,rows[:10000])
+        # Only conversion changes; the transformation studio and cell caps do not.
+        with self.assertRaises(ValueError):
+            checked(HEAD,rows[:5001])
+        with self.assertRaises(ValueError):
+            checked(["a","b","c","d","e"],[["x"]*5 for _ in range(10000)],max_rows=10000)
+
     def test_ragged_rows_rejected_and_pdf_width_limit(self):
         fx=self.workspace()
         ref=self.import_raw(fx,"ragged.csv",b"a,b\ntext\n")

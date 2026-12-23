@@ -19,7 +19,9 @@ from pypdf.generic import DictionaryObject, NameObject, DecodedStreamObject
 
 import store
 from extract import extract, MAX_FILE
-from transform_studio import validate_headers, checked, MAX_ROWS, MAX_COLUMNS, MAX_CELLS, MAX_TEXT
+from transform_studio import validate_headers, checked, MAX_COLUMNS, MAX_CELLS, MAX_TEXT
+
+MAX_CONVERTER_ROWS = 10_000
 
 KEY = secrets.token_bytes(32)
 MEDIA = {
@@ -228,8 +230,8 @@ def prepare(db, who, body, *, download=False):
     if table is None:
         raise ValueError("Choose a visible imported table or document section.")
     start,end=body["header"],body["end"]
-    if type(start) is not int or type(end) is not int or not 1<=start<end<=len(table["rows"]) or end-start>MAX_ROWS:
-        raise ValueError("Choose a header and 1 to 5,000 following data rows.")
+    if type(start) is not int or type(end) is not int or not 1<=start<end<=len(table["rows"]) or end-start>MAX_CONVERTER_ROWS:
+        raise ValueError("Choose a header and 1 to 10,000 following data rows.")
     selected=table["rows"][start-1:end]
     evidence=s["name"].lower().endswith(".pdf") and table["name"]=="Pages"
     paragraphs=s["name"].lower().endswith(".docx") and table["name"]=="Paragraphs"
@@ -250,7 +252,7 @@ def prepare(db, who, body, *, download=False):
             rows.append(([row["location"]]+row["values"]) if evidence or paragraphs else list(row["values"]))
     if evidence or paragraphs:
         headers=["Page" if evidence else "Paragraph",*headers]
-    checked(headers,rows)
+    checked(headers,rows,max_rows=MAX_CONVERTER_ROWS)
     fmt=body["format"]
     if not isinstance(fmt,str) or fmt not in MEDIA:
         raise ValueError("Choose a compatible output format.")

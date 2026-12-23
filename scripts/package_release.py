@@ -91,6 +91,7 @@ inventory_forecast.py
 document_converter.py
 scripts/verify_conversion_matrix.py
 docs/DOCUMENT-CONVERTER.md
+docs/CONVERTER-BENCHMARK.md
 docs/ENCRYPTED-RECOVERY.md
 docs/LIVE-DATA-INTEGRATION.md
 docs/INVENTORY-FORECAST.md

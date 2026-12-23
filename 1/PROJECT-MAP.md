@@ -1,6 +1,6 @@
 # Folder 1 — Omni master project map
 
-**123 active numbered files**. Labels begin at 0001 and are stable; they are references, not renamed files.
+**124 active numbered files**. Labels begin at 0001 and are stable; they are references, not renamed files.
 Read this first before modifying the application. The authoritative machine-readable index is [FILE-INDEX.json](FILE-INDEX.json).
 
 ## Start here
@@ -152,13 +152,14 @@ Each entry shows its exact repository-relative location and responsibility. **Re
 | 0121 | [`docs/DOCUMENT-CONVERTER.md`](../docs/DOCUMENT-CONVERTER.md) | Input/output compatibility, preview steps, data preservation and limitations. | Documentation | Release |
 | 0122 | [`scripts/verify_conversion_matrix.py`](../scripts/verify_conversion_matrix.py) | Independent synthetic 8-by-8 local HTTP matrix and output readback. | Operations scripts | Release |
 | 0123 | [`tests/test_document_converter.py`](../tests/test_document_converter.py) | Synthetic regression coverage: document converter. | Regression tests | Release |
+| 0124 | [`docs/CONVERTER-BENCHMARK.md`](../docs/CONVERTER-BENCHMARK.md) | Measured 10,000-row conversion timings and exact value checks. | Documentation | Release |
 
 ## Folder overview
 
 - `.` — 31 files: 0003, 0004, 0005, 0006, 0010, 0011, 0012, 0013, 0014, 0015, 0016, 0017, 0018, 0019, 0020, 0021, 0022, 0023, 0024, 0025, 0026, 0027, 0028, 0030, 0031, 0032, 0033, 0034, 0058, 0108, 0120
 - `.github/workflows` — 1 files: 0029
 - `1` — 2 files: 0001, 0002
-- `docs` — 28 files: 0035, 0036, 0037, 0038, 0039, 0040, 0041, 0042, 0043, 0044, 0045, 0046, 0047, 0048, 0049, 0050, 0051, 0052, 0053, 0054, 0055, 0056, 0057, 0109, 0110, 0111, 0112, 0121
+- `docs` — 29 files: 0035, 0036, 0037, 0038, 0039, 0040, 0041, 0042, 0043, 0044, 0045, 0046, 0047, 0048, 0049, 0050, 0051, 0052, 0053, 0054, 0055, 0056, 0057, 0109, 0110, 0111, 0112, 0121, 0124
 - `examples` — 4 files: 0096, 0104, 0105, 0106
 - `examples/inventory` — 1 files: 0097
 - `examples/pilot` — 6 files: 0098, 0099, 0100, 0101, 0102, 0103

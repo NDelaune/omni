@@ -68,11 +68,11 @@ def validate_headers(headers):
     return list(headers)
 
 
-def checked(headers, rows):
+def checked(headers, rows, *, max_rows=MAX_ROWS):
     if not rows:
         raise ValueError("At least one nonempty data row is required.")
-    if len(rows) > MAX_ROWS or len(headers) > MAX_COLUMNS or (len(rows) + 1) * len(headers) > MAX_CELLS:
-        raise ValueError("Transformation exceeds the 5,000-row, 64-column or 50,000-cell limit.")
+    if len(rows) > max_rows or len(headers) > MAX_COLUMNS or (len(rows) + 1) * len(headers) > MAX_CELLS:
+        raise ValueError(f"Selected data exceeds the {max_rows:,}-row, 64-column or 50,000-cell limit.")
     chars = 0
     for row in [headers, *rows]:
         if len(row) != len(headers) or not any(row):

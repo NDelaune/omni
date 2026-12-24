@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "next_id": 131,
+  "next_id": 134,
   "files": [
     {
       "id": 1,
@@ -1040,6 +1040,30 @@
       "path": "tests/test_large_file_jobs.py",
       "category": "Regression tests",
       "purpose": "Synthetic regression coverage: large file jobs.",
+      "in_release": true
+    },
+    {
+      "id": 131,
+      "active": true,
+      "path": "scripts/benchmark_large_500.py",
+      "category": "Operations scripts",
+      "purpose": "Reproduce exact-size fictional 500 MiB HTTP benchmarks with independent readback and timing.",
+      "in_release": true
+    },
+    {
+      "id": 132,
+      "active": true,
+      "path": "tests/test_large_file_engine_500.py",
+      "category": "Regression tests",
+      "purpose": "Check streaming limits, workbook sheet rollover and cancellation with fictional records.",
+      "in_release": true
+    },
+    {
+      "id": 133,
+      "active": true,
+      "path": "docs/HTTP-500MIB-RESULTS.json",
+      "category": "Documentation",
+      "purpose": "Machine-readable synthetic HTTP benchmark timings, checksums and resource measurements.",
       "in_release": true
     }
   ]

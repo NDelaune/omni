@@ -283,6 +283,8 @@ class Application:
                     "/api/large-files-append":self.large_jobs.append,
                     "/api/large-files-finish":self.large_jobs.finish,
                     "/api/large-files-download":self.large_jobs.download,
+                    "/api/large-files-cancel":self.large_jobs.cancel,
+                    "/api/large-files-retry":self.large_jobs.retry,
                     "/api/large-files-discard":self.large_jobs.discard}
             if method=="POST" and path in routes:
                 return routes[path](who,b)
@@ -757,7 +759,7 @@ def main():
                       help="Provision a store for an existing account from the server console.")
     p.add_argument("--key-ttl-days", type=int, help="New key lifetime (1–365 days; shared default 30).")
     p.add_argument("--no-browser", action="store_true")
-    p.add_argument("--large-file-pilot",action="store_true",help="Enable the local synthetic-data CSV streaming lab (not shared hosting).")
+    p.add_argument("--large-file-pilot",action="store_true",help="Enable the local synthetic-data CSV / JSON streaming lab (not shared hosting).")
     p.add_argument(
         "--serve-only",
         action="store_true",

@@ -22,7 +22,7 @@ In **Find information**, use the data engineering tools to preview cleanup steps
 
 The connected-recovery candidate adds an encrypted backup/restore workflow, scheduled approved reference feeds and read-only inventory forecasting. Start with the [connected recovery and planning guide](docs/CONNECTED-RECOVERY.md). This is still an offline synthetic pilot, not a production-qualified system.
 
-**Convert business documents** (Find information) previews a selected imported table or text section, then downloads CSV, TSV, Excel, JSON, XML, Word, PDF or SQLite. Formats preserve supported reviewed values, not original styles, formulas, images or layout. See [converter guide and compatibility](docs/DOCUMENT-CONVERTER.md). The **Large CSV / JSON lab** is a separate local opt-in pilot for 100 MiB chunked uploads, with checked replay/resume, background processing and verified downloads; see [Large CSV / JSON lab](docs/LARGE-CSV-LAB.md). It is disabled by default and unavailable in shared mode.
+**Convert business documents** (Find information) previews a selected imported table or text section, then downloads CSV, TSV, Excel, JSON, XML, Word, PDF or SQLite. Formats preserve supported reviewed values, not original styles, formulas, images or layout. See [converter guide and compatibility](docs/DOCUMENT-CONVERTER.md). The **Large CSV / JSON lab** is a separate local opt-in pilot for up to 500 MiB chunked CSV/JSON uploads, with checked replay/resume, background processing, cancel/retry and verified downloads; see [Large CSV / JSON lab](docs/LARGE-CSV-LAB.md). It is disabled by default and unavailable in shared mode.
 
 ## What you can do in each workspace
 

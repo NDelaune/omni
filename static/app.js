@@ -100,8 +100,10 @@ async function api(path, body, download = false) {
     } catch {}
     const error = Error(msg);
     error.status = r.status;
+    error.retryAfter = Number(r.headers.get("Retry-After")) || 1;
     throw error;
   }
+  if (download === "stream") return r;
   return download ? r.blob() : r.json();
 }
 async function download(path, name) {
@@ -675,89 +677,205 @@ function largeUploadLab() {
   pick.type = "file";
   pick.accept = ".csv,text/csv,.json,application/json";
   const output = box("");
+  const limitText = node("p", "Checking the server's upload limit...");
   const progress = node("p", "");
   progress.setAttribute("role", "status");
   const pause = btn("Pause upload", () => { paused = true; });
-  pause.disabled = true;
-  let busy = false, paused = false, timer = null;
+  const cancelTransfer = btn("Cancel upload", () => {
+    if(window.confirm("Cancel this upload? Stored chunks can be retried later.")) {
+      paused = true; cancelRequested = true;
+    }
+  });
+  const beginUpload = btn("Start new chunked upload", newUpload, "accent");
+  pause.disabled = cancelTransfer.disabled = beginUpload.disabled = true;
+  let busy = false, paused = false, cancelRequested = false, timer = null;
   let model = null;
+  const visible = () => output.isConnected && $("dialog").open;
+  const mib = n => (n/(1024*1024)).toLocaleString(undefined,{maximumFractionDigits:2});
+  const validFile = file => file && model && file.size>0 &&
+    file.size<=model.cap_bytes && /\.(csv|json)$/i.test(file.name);
+  const phaseLabel = value => {
+    const phase = String(value || "").replace(/[_-]+/g," ");
+    return phase ? " | "+phase : "";
+  };
+  function setBusy(value) {
+    busy=value;
+    beginUpload.disabled=value || !model;
+    pause.disabled=cancelTransfer.disabled=!value;
+  }
+  async function labRequest(path,body,canStop=false) {
+    // Account quotas still apply. Replaying verified chunks is idempotent, so
+    // retry only rate-limited requests and honor the server's wait interval.
+    for(let attempt=0;attempt<120;attempt++){
+      if(canStop && (paused || !visible()))return null;
+      try { return await api(path,body); }
+      catch(e){
+        if(e.status!==429 || attempt===119)throw e;
+        const seconds=Math.max(1,Math.min(60,e.retryAfter||1));
+        progress.textContent="Server is pacing requests. Waiting "+seconds+" seconds; stored data is safe.";
+        // Poll pause during the wait instead of tying up the interface.
+        for(let i=0;i<seconds;i++){
+          if(canStop && (paused || !visible()))return null;
+          await new Promise(resolve=>setTimeout(resolve,1000));
+        }
+      }
+    }
+  }
   async function upload(job, file) {
     if (!job || job.name !== file.name || job.size !== file.size) throw Error("Choose the same filename and size to resume.");
+    if (!validFile(file)) throw Error("File does not match the current server upload limit.");
     if (!crypto.subtle) throw Error("This local browser cannot verify chunk checksums.");
-    busy = true; paused = false; pause.disabled = false;
+    paused=false; cancelRequested=false;setBusy(true);
+    clearTimeout(timer);
     try {
       const count = Math.ceil(file.size / model.chunk_bytes);
-      // Replay the checksums from chunk 0; the server accepts already stored
-      // identical chunks without appending them a second time. This also
-      // detects a different file selected for a resumed upload.
+      // Replay the checksums from chunk 0; already verified identical chunks
+      // are not appended twice. This detects selection of the wrong file.
       for (let index=0; index<count; index++) {
-        if (paused || !output.isConnected) break;
+        if (paused || !visible()) break;
         const begin=index*model.chunk_bytes, end=Math.min(begin+model.chunk_bytes,file.size);
         const data = new Uint8Array(await file.slice(begin,end).arrayBuffer());
         const digest = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",data)),
                          x=>x.toString(16).padStart(2,"0")).join("");
         let str="";
         for(let off=0;off<data.length;off+=32768)str+=String.fromCharCode(...data.subarray(off,off+32768));
-        const result=await api("large-files-append",{job:job.id,index,data:btoa(str),digest});
+        const result=await labRequest("large-files-append",{job:job.id,index,data:btoa(str),digest},true);
+        if(!result)break;
         progress.textContent="Verified "+(index+1)+" / "+count+" chunks ("+Math.floor(result.received/result.size*100)+"% stored).";
       }
-      if(paused)progress.textContent+=" Paused; reselect the same file to resume.";
-    } finally {busy=false;pause.disabled=true;if(output.isConnected)await refreshJobs();}
+      if(cancelRequested){
+        await labRequest("large-files-cancel",{job:job.id,confirm:true});
+        progress.textContent="Upload cancelled. Use Retry job to restore the upload.";
+      }else if(paused)progress.textContent="Upload paused; reselect the same file to resume.";
+    } finally {setBusy(false);if(visible())await refreshJobs();}
   }
   async function newUpload() {
     const file=pick.files[0];
-    if(!file||file.size<=0||file.size>100*1024*1024||!(/\.(csv|json)$/i.test(file.name)))throw Error("Choose a CSV or JSON file up to 100 MiB.");
+    if(!model)throw Error("Refresh jobs to check the current server limit.");
+    if(!validFile(file))throw Error("Choose a CSV or JSON file up to "+mib(model.cap_bytes)+" MiB.");
     if(busy)return;
-    const job=await api("large-files-create",{name:file.name,size:file.size});
-    await upload(job,file);
+    // Disable other upload starts while the job is being allocated.
+    busy=true;beginUpload.disabled=true;
+    try {
+      const job=await labRequest("large-files-create",{name:file.name,size:file.size});
+      await upload(job,file);
+    } finally {setBusy(false);}
   }
   async function getDownload(job,format){
-    const name="omni-large-"+job.id.slice(0,8)+({"xlsx":".xlsx","sqlite":".sqlite3","json":".json"}[format]);
-    // The server streams bounded output. A normal browser download may
-    // collect the bounded response into a Blob; native gigabyte output saving
-    // remains a separate browser-compatibility milestone.
+    const ext={"xlsx":".xlsx","sqlite":".sqlite3","json":".json"}[format];
+    const name="omni-large-"+job.id.slice(0,8)+ext;
+    const expected=job.result?.[format+"_bytes"];
+    // Supported browsers write the verified server response directly to a
+    // selected file. This avoids accumulating a 500 MiB+ response in a Blob.
+    if(typeof window.showSaveFilePicker==="function"){
+      let handle;
+      try {handle=await window.showSaveFilePicker({suggestedName:name});}
+      catch(e){if(e.name==="AbortError")return;throw e;}
+      const response=await api("large-files-download",{job:job.id,format},"stream");
+      if(!response.body)throw Error("This browser cannot stream the verified download.");
+      const sink=await handle.createWritable();
+      let received=0,last=0;
+      try{
+        const count=new TransformStream({
+          transform(chunk,controller){
+            received+=chunk.byteLength;
+            if(received-last>=8*1024*1024){
+              progress.textContent="Saving "+mib(received)+" MiB"+(Number.isFinite(expected)?" of "+mib(expected)+" MiB":"")+".";
+              last=received;
+            }
+            controller.enqueue(chunk);
+          },
+          flush(){
+            if(Number.isFinite(expected)&&received!==expected)throw Error("Download ended early; retry the verified file.");
+          }
+        });
+        await response.body.pipeThrough(count).pipeTo(sink);
+        progress.textContent="Saved verified "+format+" download ("+mib(received)+" MiB).";
+      }catch(e){
+        try{await sink.abort();}catch{}
+        throw e;
+      }
+      return;
+    }
+    // Fallback browsers may buffer the result. Be explicit rather than
+    // claiming bounded browser memory for an implementation that uses Blob.
+    if(expected>100*1024*1024 && !window.confirm("This browser cannot save directly to disk. A "+mib(expected)+" MiB download may use browser memory. Continue?"))return;
     const blob=await api("large-files-download",{job:job.id,format},true);
+    if(Number.isFinite(expected)&&blob.size!==expected)throw Error("Download length does not match the verified receipt.");
     const url=URL.createObjectURL(blob),a=node("a");
     a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),3000);
   }
+  function receipt(job){
+    const r=job.result;
+    const details=node("details");
+    details.append(node("summary","Conversion receipt"));
+    const rows=node("p",r.rows.toLocaleString()+" rows | "+r.columns+" columns"+(Number.isInteger(r.data_values)?" | "+r.data_values.toLocaleString()+" values":"")+(Number.isInteger(r.xlsx_sheets)?" | "+r.xlsx_sheets+" Excel sheet(s)":""));
+    const checked=node("p",r.sqlite_and_xlsx_exact&&r.json_exact?"Verified exact Excel, SQLite and JSON readback.":"Readback verification incomplete.");
+    const source=node("p",r.source_unchanged?"Original preserved.":"Original integrity not confirmed.");
+    details.append(rows,checked,source);
+    for(const [label,key] of [["Original SHA-256","source_sha256"],["Record digest","row_digest"],["Excel SHA-256","xlsx_sha256"],["SQLite SHA-256","sqlite_sha256"],["JSON SHA-256","json_sha256"]]){
+      if(r[key]){const line=node("p",label+": ");line.append(node("code",r[key]));details.append(line);}
+    }
+    details.className="evidence";
+    details.open=true;
+    return details;
+  }
+  function confirmJob(path,id,message){
+    return async()=>{
+      if(busy)throw Error("Pause the active upload first.");
+      if(window.confirm(message)){
+        await labRequest(path,{job:id,confirm:true});await refreshJobs();
+      }
+    };
+  }
   async function refreshJobs(){
     clearTimeout(timer);
-    if(!output.isConnected || busy)return;
-    model=await api("large-files");
-    const children=[node("p","Retained jobs: "+model.jobs.length+" / 2.")];
+    if(!visible() || busy)return;
+    model=await labRequest("large-files");
+    if(!visible() || busy)return;
+    limitText.textContent="Fictional data only. Up to "+mib(model.cap_bytes)+" MiB, uploaded in "+mib(model.chunk_bytes)+" MiB checked chunks. The original stays intact; Excel, SQLite and JSON results are separate files.";
+    beginUpload.disabled=false;
+    const capacity=Number.isInteger(model.max_jobs_per_user)?model.max_jobs_per_user:(Number.isInteger(model.max_jobs)?model.max_jobs:null);
+    const children=[node("p","Retained jobs: "+model.jobs.length+(capacity?" / "+capacity:"")+".")];
     for(const j of model.jobs){
       const actions=[];
       if(j.state==="uploading" && j.received<j.size)actions.push(btn("Resume same file",async()=>{
+        if(busy)return;
         const file=pick.files[0];if(!file)throw Error("Select the same file again first.");
         await upload(j,file);
       }));
       if((j.state==="uploading" && j.received===j.size)||j.state==="queued")
-        actions.push(btn("Process verified upload",async()=>{
-          await api("large-files-finish",{job:j.id,confirm:true});await refreshJobs();
+        actions.push(btn(j.state==="queued"?"Restart queued worker":"Process verified upload",async()=>{
+          if(busy)throw Error("Pause the active upload first.");
+          await labRequest("large-files-finish",{job:j.id,confirm:true});await refreshJobs();
         },"accent"));
+      if(["uploading","queued","running"].includes(j.state))actions.push(btn("Cancel job",confirmJob("large-files-cancel",j.id,"Cancel this temporary job? Verified input is retained for retry.")));
+      if(["cancelled","failed"].includes(j.state))actions.push(btn("Retry job",confirmJob("large-files-retry",j.id,"Retry this job with its retained input? Select the same file to finish an incomplete upload."),"accent"));
       if(j.state==="complete"){
         actions.push(btn("Download Excel",()=>getDownload(j,"xlsx"),"accent"),btn("Download SQLite",()=>getDownload(j,"sqlite")),btn("Download JSON",()=>getDownload(j,"json")));
       }
-      if(j.state!=="queued"&&j.state!=="running")actions.push(btn("Discard temporary job",async()=>{
-        if(window.confirm("Discard this temporary lab job and its generated files?")) {
-          await api("large-files-discard",{job:j.id,confirm:true});await refreshJobs();
-        }
-      }));
-      children.push(panel(j.name,
-        node("p",j.state+" | "+Math.round(j.received/(1024*1024)*100)/100+" / "+Math.round(j.size/(1024*1024)*100)/100+" MiB stored."),
-        ...(j.result?[node("p",j.result.rows+" rows · "+j.result.columns+" columns. Verified exact Excel, SQLite and JSON readback.")]:[]),
-        ...(j.state==="failed"?[node("p","Conversion failed safely. Discard and retry with a valid CSV.")]:[]),
+      if(!["queued","running","cancelling"].includes(j.state))actions.push(btn("Discard temporary job",confirmJob("large-files-discard",j.id,"Discard this temporary lab job and its generated files?")));
+      const bar=node("progress");
+      bar.max=j.size;
+      bar.value=j.received;
+      bar.setAttribute("aria-label","Stored upload bytes");
+      const status=node("p",j.state+phaseLabel(j.phase)+" | "+mib(j.received)+" / "+mib(j.size)+" MiB stored.");
+      const processed=Number.isInteger(j.rows_processed)&&["running","cancelling"].includes(j.state)?
+        [node("p",j.rows_processed.toLocaleString()+" rows processed in current phase.")]:[];
+      children.push(panel(j.name,status,bar,...processed,
+        ...(j.state==="complete"&&j.result?[receipt(j)]:[]),
+        ...(j.state==="failed"?[node("p","Conversion failed safely. Retry retained input, or discard and choose a valid CSV or flat JSON file.")]:[]),
+        ...(j.state==="cancelling"?[node("p","Waiting for the worker to stop safely.")]:[]),
         box("actions",...actions)));
     }
     output.replaceChildren(...children);
-    if(model.jobs.some(j=>["queued","running"].includes(j.state))){
-      timer=setTimeout(()=>refreshJobs().catch(e=>notice(e.message)),1800);
+    if(model.jobs.some(j=>["queued","running","cancelling"].includes(j.state))){
+      timer=setTimeout(()=>refreshJobs().catch(e=>notice(e.message)),2500);
     }
   }
-  modal(node("h2","Large CSV / JSON upload (local pilot)"),
-    node("p","Fictional data only. Up to 100 MiB, uploaded in checked chunks. The original stays intact; Excel, SQLite and JSON results are separate files."),
+  modal(node("h2","Large CSV / JSON upload (local pilot)"),limitText,
     node("p","This uses local disk storage, not encrypted by Omni. For production data, storage and hosted access must be qualified first."),
-    field("Choose a CSV or JSON file",pick),box("actions",btn("Start new chunked upload",newUpload,"accent"),pause,
+    field("Choose a CSV or JSON file",pick),box("actions",beginUpload,pause,cancelTransfer,
     btn("Refresh jobs",refreshJobs)),progress,output);
   refreshJobs().catch(e=>notice(e.message));
 }

@@ -114,3 +114,78 @@ class LargeUpload(unittest.TestCase):
         self.assertEqual(self.fx.call("large-files")["jobs"][0]["state"],"failed")
         self.fx.call("large-files-download",{"job":job,"format":"xlsx"},status=400)
         self.fx.call("large-files-discard",{"job":job,"confirm":True})
+
+
+    def test_owner_quota_and_disk_admission(self):
+        from types import SimpleNamespace
+        with patch("large_file_jobs.shutil.disk_usage",return_value=SimpleNamespace(free=1)):
+            self.fx.call("large-files-create",{"name":"practice.csv","size":jobs.CAP},status=400)
+        self.assertEqual(self.fx.call("large-files")["jobs"],[])
+        with patch("large_file_jobs.shutil.disk_usage",return_value=SimpleNamespace(free=100*1024**3)):
+            a=self.fx.call("large-files-create",{"name":"big.csv","size":jobs.CAP})["id"]
+            excess=jobs.OWNER_UPLOAD_QUOTA-jobs.CAP+1
+            self.fx.call("large-files-create",{"name":"quota.csv","size":excess},status=400)
+            b=self.fx.call("large-files-create",{"name":"outside.csv","size":excess},key=self.fx.outsider)["id"]
+        self.assertEqual(len(self.fx.call("large-files")["jobs"]),1)
+        self.fx.call("large-files-discard",{"job":b,"confirm":True},key=self.fx.outsider)
+        self.fx.call("large-files-discard",{"job":a,"confirm":True})
+
+    def test_cancel_upload_retry_and_owner_boundary(self):
+        job,chunk=self.start()
+        request={"job":job,"confirm":True}
+        self.fx.call("large-files-cancel",request,key=self.fx.outsider,status=403)
+        self.fx.call("large-files-cancel",{"job":job,"confirm":False},status=400)
+        self.assertEqual(self.fx.call("large-files-cancel",request)["state"],"cancelled")
+        self.fx.call("large-files-append",chunk,status=400)
+        self.fx.call("large-files-retry",request,key=self.fx.outsider,status=403)
+        self.assertEqual(self.fx.call("large-files-retry",request)["state"],"uploading")
+        self.fx.call("large-files-append",chunk)
+        with patch("large_file_jobs.subprocess.Popen"):
+            self.fx.call("large-files-finish",request)
+        self.assertEqual(self.fx.call("large-files-cancel",request)["state"],"cancelled")
+        jobs.worker(self.fx.api.large_jobs.root,job)
+        self.fx.call("large-files-download",{"job":job,"format":"xlsx"},status=400)
+        with patch("large_file_jobs.subprocess.Popen") as spawn:
+            self.assertEqual(self.fx.call("large-files-retry",request)["state"],"queued")
+            spawn.assert_called_once()
+        jobs.worker(self.fx.api.large_jobs.root,job)
+        item=self.fx.call("large-files")["jobs"][0]
+        self.assertEqual(item["state"],"complete")
+        self.assertEqual(item["rows_processed"],1)
+        receipt=item["result"]
+        self.assertEqual(receipt["source_sha256"],chunk["digest"])
+        self.assertTrue(receipt["sqlite_and_xlsx_exact"] and receipt["json_exact"])
+        self.assertEqual(receipt["xlsx_sheets"],1)
+        for fmt in ("xlsx","sqlite","json"):
+            path=self.fx.api.large_jobs.directory(job)/"result"/("converted."+("sqlite3" if fmt=="sqlite" else fmt))
+            self.assertEqual(receipt[fmt+"_sha256"],hashlib.sha256(path.read_bytes()).hexdigest())
+        self.fx.call("large-files-retry",request,status=400)
+        self.fx.call("large-files-cancel",request,status=400)
+
+    def test_running_cancellation_and_retry_preserves_input(self):
+        job,chunk=self.start()
+        request={"job":job,"confirm":True}
+        self.fx.call("large-files-append",chunk)
+        with patch("large_file_jobs.subprocess.Popen"):
+            self.fx.call("large-files-finish",request)
+        def cancel_worker(source,destination,*,progress):
+            progress("sqlite",1)
+            latest=self.fx.call("large-files")["jobs"][0]
+            self.assertEqual(latest["rows_processed"],1)
+            self.assertEqual(self.fx.call("large-files-cancel",request)["state"],"cancelling")
+            self.fx.call("large-files-discard",request,status=400)
+            self.fx.call("large-files-retry",request,status=400)
+            progress("xlsx",1)
+            self.fail("Worker did not honor cancellation")
+        with patch("large_file_jobs.run",side_effect=cancel_worker):
+            jobs.worker(self.fx.api.large_jobs.root,job)
+        latest=self.fx.call("large-files")["jobs"][0]
+        self.assertEqual(latest["state"],"cancelled")
+        self.assertTrue(latest["can_retry"])
+        self.assertNotIn("result",latest)
+        self.assertTrue((self.fx.api.large_jobs.directory(job)/"part-000.bin").is_file())
+        self.fx.call("large-files-download",{"job":job,"format":"json"},status=400)
+        with patch("large_file_jobs.subprocess.Popen"):
+            self.fx.call("large-files-retry",request)
+        jobs.worker(self.fx.api.large_jobs.root,job)
+        self.assertEqual(self.fx.call("large-files")["jobs"][0]["state"],"complete")

@@ -15,7 +15,7 @@ VERSION_PATTERN = re.compile(r"[0-9][0-9A-Za-z.-]{0,63}")
 COMMIT_PATTERN = re.compile(r"(?:[0-9a-f]{40}|[0-9a-f]{64})")
 MAX_FILE_BYTES = 8 * 1024 * 1024
 MAX_BUNDLE_BYTES = 64 * 1024 * 1024
-MAX_FILES = 128
+MAX_FILES = 140
 MANIFEST = "RELEASE-MANIFEST.json"
 # A reviewed inclusion list keeps incidental tracked data out of release artifacts.
 INCLUDE = frozenset("""
@@ -92,7 +92,9 @@ document_converter.py
 scripts/verify_conversion_matrix.py
 large_file_jobs.py
 scripts/large_file_pilot.py
+scripts/benchmark_large_500.py
 docs/LARGE-CSV-LAB.md
+docs/HTTP-500MIB-RESULTS.json
 docs/DOCUMENT-CONVERTER.md
 docs/CONVERTER-BENCHMARK.md
 docs/UPLOAD-BENCHMARK.md

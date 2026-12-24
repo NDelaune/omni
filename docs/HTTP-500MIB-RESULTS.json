@@ -1,0 +1,159 @@
+{
+  "status": "passed",
+  "local_authenticated_http": true,
+  "malformed_csv_and_duplicate_json_refused": true,
+  "cap_plus_one_refused": true,
+  "reported_cap_bytes": 524288000,
+  "formats": {
+    "csv": {
+      "input_bytes": 524288000,
+      "rows": 100000,
+      "columns": 4,
+      "data_values": 400000,
+      "source_sha256": "1c1610138a041587ea7be1866c2c341617c8e11eff0d63aa5ca2ce5d6f3f44f8",
+      "row_digest": "6d3afa19d0e109b9f83e67a7a5105d5209ad95445450477768094d93e062e13e",
+      "fixture_seconds": 2.767,
+      "independent_input_read_seconds": 4.992,
+      "chunk_bytes": 2097152,
+      "chunks": 250,
+      "restart_after_chunks": 123,
+      "resume_and_idempotent_replay": true,
+      "upload_seconds_including_restart_and_backoff": 12.7,
+      "background_conversion_seconds": 43.706,
+      "status": "passed",
+      "worker_receipt": {
+        "rows": 100000,
+        "columns": 4,
+        "data_values": 400000,
+        "xlsx_bytes": 396872138,
+        "sqlite_bytes": 546480128,
+        "json_bytes": 528087984,
+        "source_unchanged": true,
+        "sqlite_and_xlsx_exact": true,
+        "json_exact": true,
+        "stage_seconds": 0.542,
+        "sqlite_seconds": 7.78,
+        "xlsx_seconds": 19.139,
+        "verification_seconds": 13.098,
+        "source_sha256": "1c1610138a041587ea7be1866c2c341617c8e11eff0d63aa5ca2ce5d6f3f44f8",
+        "row_digest": "6d3afa19d0e109b9f83e67a7a5105d5209ad95445450477768094d93e062e13e",
+        "xlsx_sheets": 1,
+        "xlsx_sha256": "26658cdf3372630c677f89a8ae8cf6e6a915d56db46ec0e643db0c54d5b98bfc",
+        "sqlite_sha256": "59301d6d642ccf16499df5fb540ae0f342a269fb85355613ab4b7b300f777320",
+        "json_sha256": "9c2baaf142d62ff1c91c4cb9d5adcf4a61a9aa79c7615c699ceffd38cd14b479"
+      },
+      "downloads": {
+        "xlsx": {
+          "bytes": 396872138,
+          "sha256": "26658cdf3372630c677f89a8ae8cf6e6a915d56db46ec0e643db0c54d5b98bfc",
+          "http_download_seconds": 0.537,
+          "independent_readback_seconds": 8.34,
+          "matched_values": 400000
+        },
+        "sqlite": {
+          "bytes": 546480128,
+          "sha256": "59301d6d642ccf16499df5fb540ae0f342a269fb85355613ab4b7b300f777320",
+          "http_download_seconds": 0.776,
+          "independent_readback_seconds": 2.457,
+          "matched_values": 400000
+        },
+        "json": {
+          "bytes": 528087984,
+          "sha256": "9c2baaf142d62ff1c91c4cb9d5adcf4a61a9aa79c7615c699ceffd38cd14b479",
+          "http_download_seconds": 0.77,
+          "independent_readback_seconds": 2.424,
+          "matched_values": 400000
+        }
+      },
+      "rate_limit_retries": 1,
+      "rate_limit_wait_seconds": 1.0,
+      "original_unchanged": true,
+      "bad_chunk_denied": true,
+      "same_tenant_peer_and_other_tenant_denied": true,
+      "temporary_job_discarded": true
+    },
+    "json": {
+      "input_bytes": 524288000,
+      "rows": 100000,
+      "columns": 4,
+      "data_values": 400000,
+      "source_sha256": "c135e809982530facbcd008414e045bda7f62198594e7c1a686ca850bbddd9ab",
+      "row_digest": "c47405524ffc374cf6a9d73ec44ae6d92c09e4c935e0202ac8a438b5278d658b",
+      "fixture_seconds": 3.632,
+      "independent_input_read_seconds": 2.394,
+      "chunk_bytes": 2097152,
+      "chunks": 250,
+      "restart_after_chunks": 123,
+      "resume_and_idempotent_replay": true,
+      "upload_seconds_including_restart_and_backoff": 12.661,
+      "background_conversion_seconds": 37.584,
+      "status": "passed",
+      "worker_receipt": {
+        "rows": 100000,
+        "columns": 4,
+        "data_values": 400000,
+        "xlsx_bytes": 394007500,
+        "sqlite_bytes": 546480128,
+        "json_bytes": 524288000,
+        "source_unchanged": true,
+        "sqlite_and_xlsx_exact": true,
+        "json_exact": true,
+        "stage_seconds": 0.562,
+        "sqlite_seconds": 5.348,
+        "xlsx_seconds": 15.733,
+        "verification_seconds": 13.057,
+        "source_sha256": "c135e809982530facbcd008414e045bda7f62198594e7c1a686ca850bbddd9ab",
+        "row_digest": "c47405524ffc374cf6a9d73ec44ae6d92c09e4c935e0202ac8a438b5278d658b",
+        "xlsx_sheets": 1,
+        "xlsx_sha256": "3fc39d9ab11cdb09ab89072037fb3ef2059442444bc95a445c708a93eae57808",
+        "sqlite_sha256": "572b1766d94cbd9f9fa60747cb13cf953ceb12c8e81414c25ad2646642d56fde",
+        "json_sha256": "c135e809982530facbcd008414e045bda7f62198594e7c1a686ca850bbddd9ab"
+      },
+      "downloads": {
+        "xlsx": {
+          "bytes": 394007500,
+          "sha256": "3fc39d9ab11cdb09ab89072037fb3ef2059442444bc95a445c708a93eae57808",
+          "http_download_seconds": 0.581,
+          "independent_readback_seconds": 8.24,
+          "matched_values": 400000
+        },
+        "sqlite": {
+          "bytes": 546480128,
+          "sha256": "572b1766d94cbd9f9fa60747cb13cf953ceb12c8e81414c25ad2646642d56fde",
+          "http_download_seconds": 0.787,
+          "independent_readback_seconds": 2.458,
+          "matched_values": 400000
+        },
+        "json": {
+          "bytes": 524288000,
+          "sha256": "c135e809982530facbcd008414e045bda7f62198594e7c1a686ca850bbddd9ab",
+          "http_download_seconds": 0.756,
+          "independent_readback_seconds": 2.366,
+          "matched_values": 400000
+        }
+      },
+      "rate_limit_retries": 1,
+      "rate_limit_wait_seconds": 1.0,
+      "original_unchanged": true,
+      "bad_chunk_denied": true,
+      "same_tenant_peer_and_other_tenant_denied": true,
+      "temporary_job_discarded": true
+    }
+  },
+  "observed_resources": {
+    "sampled_scratch_peak_logical_bytes": 3585780062,
+    "launcher_peak_working_set_mib": 4.13,
+    "max_observed_descendant_process_peak_mib": 59.52,
+    "client_peak_working_set_mib": 78.69,
+    "sampled_combined_server_worker_mib": 131.84,
+    "sampling_interval_seconds": 0.5
+  },
+  "notes": [
+    "Single Windows synthetic local benchmark, not a production/load guarantee.",
+    "Input JSON is flat and contains strings; original types outside this fixture normalize to text.",
+    "HTTP path, not full-size browser upload.",
+    "Sampled disk bytes count logical file sizes, not physical allocation (hard links may be counted twice).",
+    "The Windows venv launcher may spawn the real server as its child; descendant peaks are not worker-only. The combined sample covers the launcher and its descendants."
+  ],
+  "scratch_removed": true
+}

@@ -1,0 +1,173 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "Omni | How the system works",
+    "subtitle": "Local review build • 091c0e9 • click a component for numbered file references",
+    "locale": "en",
+    "output": "Omni-Architecture.html",
+    "quality_profile": "showcase",
+    "feedback_links": false
+  },
+  "layout": {
+    "mode": "auto"
+  },
+  "components": [
+    {
+      "id": "dashboard",
+      "type": "frontend",
+      "label": "Omni dashboard",
+      "sublabel": "0007–0009 | Browser",
+      "explanation": "0007 static/index.html; 0008 static/app.js; 0009 static/style.css. Staff import files, preview data, confirm inventory counts and download results."
+    },
+    {
+      "id": "api",
+      "type": "backend",
+      "label": "Protected API",
+      "sublabel": "0005 / 0013",
+      "explanation": "0005 app.py routes requests; 0013 security_controls.py handles input validation, quotas and boundary checks. 0006 store.py authenticates workspace keys."
+    },
+    {
+      "id": "import",
+      "type": "backend",
+      "label": "Regular import",
+      "sublabel": "0010 / 0018",
+      "explanation": "0010 extract.py and 0018 batch_import.py. Ordinary importer remains capped at 10 MiB. Preview before saving."
+    },
+    {
+      "id": "catalog",
+      "type": "database",
+      "label": "Workspace catalog",
+      "sublabel": "0006 | SQLite",
+      "explanation": "0006 store.py: source versions, access, audit and snapshots. Catalog holds original files and structured data; not the separate large-file job storage."
+    },
+    {
+      "id": "inventory",
+      "type": "backend",
+      "label": "Store inventory",
+      "sublabel": "0012 / 0108",
+      "explanation": "0012 inventory.py; 0019 inventory_correction.py, 0021 inventory_identity.py, 0023 inventory_movement.py and 0108 inventory_forecast.py. Counts require review; forecasts are read-only recommendations."
+    },
+    {
+      "id": "convert",
+      "type": "backend",
+      "label": "Document converter",
+      "sublabel": "0120 | Preview & export",
+      "explanation": "0120 document_converter.py produces selected format downloads from authorized imported data. Originals stay intact; standard converter and large-file lab have different limits."
+    },
+    {
+      "id": "jobs",
+      "type": "backend",
+      "label": "Large-file jobs",
+      "sublabel": "0127 | Local opt-in",
+      "explanation": "0127 large_file_jobs.py checks 2 MiB chunks and manages owner quota, resume, cancellation and retries; jobs stored separately. Not available in shared mode."
+    },
+    {
+      "id": "worker",
+      "type": "backend",
+      "label": "Streaming converter",
+      "sublabel": "0129 | 500 MiB lab",
+      "explanation": "0129 scripts/large_file_pilot.py assembles validated CSV or flat JSON, verifies row values, and writes Excel, SQLite and JSON independently. Output receipts include hashes."
+    },
+    {
+      "id": "results",
+      "type": "database",
+      "label": "Verified job outputs",
+      "sublabel": "Excel / SQLite / JSON",
+      "explanation": "Large-file jobs retain private scratch and outputs; checked downloads require job ownership. Receipts record source and output digests; no automatic catalog import."
+    }
+  ],
+  "connections": [
+    {
+      "id": "request",
+      "from": "dashboard",
+      "to": "api",
+      "label": "Authenticated requests",
+      "variant": "emphasis"
+    },
+    {
+      "id": "import_route",
+      "from": "api",
+      "to": "import",
+      "label": "Preview / import"
+    },
+    {
+      "id": "save_source",
+      "from": "import",
+      "to": "catalog",
+      "label": "Save source"
+    },
+    {
+      "id": "stock_route",
+      "from": "api",
+      "to": "inventory",
+      "label": "Review counts"
+    },
+    {
+      "id": "stock_db",
+      "from": "inventory",
+      "to": "catalog",
+      "label": "Confirmed records"
+    },
+    {
+      "id": "convert_route",
+      "from": "api",
+      "to": "convert",
+      "label": "Choose output"
+    },
+    {
+      "id": "source_read",
+      "from": "convert",
+      "to": "catalog",
+      "label": "Read allowed source",
+      "variant": "dashed"
+    },
+    {
+      "id": "upload",
+      "from": "api",
+      "to": "jobs",
+      "label": "Checked chunks",
+      "variant": "emphasis"
+    },
+    {
+      "id": "process",
+      "from": "jobs",
+      "to": "worker",
+      "label": "Queue conversion",
+      "variant": "emphasis"
+    },
+    {
+      "id": "save_verified",
+      "from": "worker",
+      "to": "results",
+      "label": "Verify and save",
+      "variant": "emphasis"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "Two separate import paths",
+      "items": [
+        "Regular importer: 10 MiB; standard business document conversion.",
+        "Opt-in large-file lab: 500 MiB synthetic CSV/flat JSON benchmark, not production."
+      ]
+    },
+    {
+      "dot": "emerald",
+      "title": "Human review and data protection",
+      "items": [
+        "Confirm inventory before changing saved stock counts.",
+        "Owner-checked downloads; originals preserved. Disk encryption and live production sign-off remain separate."
+      ]
+    },
+    {
+      "dot": "violet",
+      "title": "Project navigation",
+      "items": [
+        "File numbers match folder 1/PROJECT-MAP.md in review commit 091c0e9.",
+        "Map shows selected logical relationships; not exhaustive runtime tracing."
+      ]
+    }
+  ]
+}
